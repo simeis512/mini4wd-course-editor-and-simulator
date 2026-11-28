@@ -12,6 +12,7 @@ import {
   TYRES,
 } from '../machine/parts';
 import { kitRollers, massOf, MAX_THRUST, motorsFor, ROLLER_PRESETS, withChassis, type MachineSetup } from '../machine/setup';
+import { itemCount, MACHINE_TABS, type MachinePick, type MachineTab } from './machine-pick';
 
 // The machine screen's settings (#31): the parts picked and where they go,
 // drawn afresh from the setup after every change.
@@ -55,24 +56,63 @@ function section(title: string, ...kids: Node[]): HTMLElement {
   return el('section', { className: 'msection' }, el('h3', {}, title), ...kids);
 }
 
-/** A list of items with a remove button each and an add button below. */
-function list<T>(items: readonly T[], row: (item: T, set: (next: T) => void) => HTMLElement[], update: (items: T[]) => void, add: () => T, addLabel: string): HTMLElement[] {
+/** Which item of a list is open, and how to open another (#174). */
+interface Opened {
+  item: number | null;
+  open(item: number | null): void;
+}
+
+/**
+ * A list of items, each a line saying what it is that opens to its
+ * settings (one at a time, #174), with a remove button each and an add
+ * button below that opens what it adds.
+ */
+function list<T>(
+  items: readonly T[],
+  sum: (item: T) => string,
+  row: (item: T, set: (next: T) => void) => HTMLElement[],
+  update: (items: T[], open?: number) => void,
+  add: () => T,
+  addLabel: string,
+  opened: Opened,
+): HTMLElement[] {
   const rows = items.map((item, i) => {
+    const open = opened.item === i;
     const set = (next: T) => update(items.map((x, j) => (j === i ? next : x)));
+    const head = el('button', { className: 'mitem-sum', type: 'button' }, el('span', { className: 'mitem-no' }, `${i + 1}`), el('span', {}, sum(item)));
+    head.setAttribute('aria-expanded', String(open));
+    head.addEventListener('click', () => opened.open(open ? null : i));
     const remove = el('button', { className: 'small', textContent: '×', title: '外す' });
-    remove.setAttribute('aria-label', '外す');
+    remove.setAttribute('aria-label', `${i + 1} を外す`);
     remove.addEventListener('click', () => update(items.filter((_, j) => j !== i)));
-    return el('div', { className: 'mitem' }, el('div', { className: 'mitem-head' }, el('span', { className: 'muted' }, `${i + 1}`), remove), el('div', { className: 'mgrid' }, ...row(item, set)));
+    const card = el('div', { className: open ? 'mitem open' : 'mitem' }, el('div', { className: 'mitem-head' }, head, remove));
+    if (open) card.append(el('div', { className: 'mgrid' }, ...row(item, set)));
+    return card;
   });
   const addButton = el('button', { textContent: addLabel });
-  addButton.addEventListener('click', () => update([...items, add()]));
+  addButton.addEventListener('click', () => update([...items, add()], items.length));
   return [...rows, addButton];
 }
 
+const mm = (v: number) => `${Number(v.toFixed(1))}mm`;
+/** Forward or back of the chassis middle, in words. */
+const along = (z: number) => (z >= 0 ? `前 ${mm(z)}` : `後ろ ${mm(-z)}`);
+
 const opts = <T,>(items: readonly T[], value: (t: T) => string, label: (t: T) => string) => items.map((t) => ({ value: value(t), label: label(t) }));
 
-export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change: Change): void {
+/**
+ * Draw the settings of the tab picked (#174: one group of parts at a time,
+ * tabs along the top), with its list's opened item open.
+ */
+export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change: Change, pick: MachinePick, setPick: (pick: MachinePick) => void): void {
   const set = (patch: Partial<MachineSetup>) => change({ ...setup, ...patch });
+  const opened: Opened = { item: pick.item, open: (item) => setPick({ ...pick, item }) };
+  /** Change a list, opening the item `open` (an added one) or keeping the one open. */
+  const setList = (patch: Partial<MachineSetup>, open?: number) => {
+    set(patch);
+    // After the change, so that the item added is there to open.
+    if (open !== undefined) setPick({ ...pick, item: open });
+  };
   const chassis = byId(CHASSIS, setup.chassis);
   const mass = massOf(setup);
 
@@ -118,7 +158,11 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
   const presets = select(
     '',
     [{ value: '', label: 'ひな形から選ぶ…' }, ...ROLLER_PRESETS.map((p, i) => ({ value: String(i), label: p.name }))],
-    (v) => v !== '' && set({ rollers: ROLLER_PRESETS[Number(v)].rollers(chassis.length) }),
+    (v) => {
+      if (v === '') return;
+      set({ rollers: ROLLER_PRESETS[Number(v)].rollers(chassis.length) });
+      setPick({ ...pick, item: null });
+    },
   );
   const rollers = section(
     'ローラー',
@@ -126,6 +170,17 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
     presets,
     ...list(
       setup.rollers,
+      (r) =>
+        [
+          r.side === 'left' ? '左だけ' : r.side === 'right' ? '右だけ' : '',
+          along(r.z),
+          `高さ ${mm(r.y)}`,
+          `${r.diameter}mm`,
+          byId(ROLLER_KINDS, r.kind).name,
+          r.thrust ? `スラスト ${r.thrust}°` : '',
+        ]
+          .filter(Boolean)
+          .join('・'),
       (r, setR) => [
         field(
           '左右',
@@ -149,9 +204,10 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
           `ローラーの軸の上を前へ倒す角度。+ でフェンスに押し付けられたときマシンを下へ押さえ、- で浮かせます（±${MAX_THRUST}° まで。効き方は仮の値です）`,
         ),
       ],
-      (items) => set({ rollers: items }),
+      (items, open) => setList({ rollers: items }, open),
       () => kitRollers(chassis.length)[0],
       '＋ ローラーを足す',
+      opened,
     ),
   );
 
@@ -160,6 +216,7 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
     el('p', { className: 'hint' }, '高さは下がりきったときのウエイトの真ん中。動く幅を 0 にすると動かない重りになります。左右は左が +。'),
     ...list(
       setup.dampers,
+      (d) => [byId(DAMPER_WEIGHTS, d.weight).name, along(d.z), `高さ ${mm(d.y)}`, d.stroke > 0 ? `動く幅 ${mm(d.stroke)}` : '固定'].join('・'),
       (d, setD) => [
         field('ウエイト', select(d.weight, opts(DAMPER_WEIGHTS, (w) => w.id, (w) => `${w.name}（${w.mass}g）`), (v) => setD({ ...d, weight: v }))),
         field('動く幅', number(d.stroke, 0.5, (v) => setD({ ...d, stroke: v! }), { min: 0 }), 'mm'),
@@ -167,9 +224,10 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
         field('左右', number(d.x, 1, (v) => setD({ ...d, x: v! })), 'mm'),
         field('高さ', number(d.y, 0.5, (v) => setD({ ...d, y: v! }), { min: 0 }), 'mm'),
       ],
-      (items) => set({ dampers: items }),
+      (items, open) => setList({ dampers: items }, open),
       () => ({ weight: 'heavy', x: 0, y: 15, z: -chassis.length / 2 + 15, stroke: 3 }),
       '＋ マスダンパーを足す',
+      opened,
     ),
   );
 
@@ -178,6 +236,7 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
     el('p', { className: 'hint' }, `スポンジの下面の路面からの高さ（平らなところで）。規定の最低地上高は ${REGULATION.clearance}mm。`),
     ...list(
       setup.brakes,
+      (b) => [byId(BRAKE_SPONGES, b.sponge).name, along(b.z), `地上高 ${mm(b.gap)}`].join('・'),
       (b, setB) => [
         field('スポンジ', select(b.sponge, opts(BRAKE_SPONGES, (s) => s.id, (s) => s.name), (v) => setB({ ...b, sponge: v }))),
         field('地上高', number(b.gap, 0.5, (v) => setB({ ...b, gap: v! })), 'mm'),
@@ -185,9 +244,10 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
         field('幅', number(b.width, 1, (v) => setB({ ...b, width: v! }), { min: 1 }), 'mm'),
         field('長さ', number(b.length, 1, (v) => setB({ ...b, length: v! }), { min: 1 }), 'mm'),
       ],
-      (items) => set({ brakes: items }),
+      (items, open) => setList({ brakes: items }, open),
       () => ({ sponge: 'white', z: -chassis.length / 2 - 2, width: 40, length: 10, gap: 2 }),
       '＋ ブレーキを足す',
+      opened,
     ),
   );
 
@@ -195,17 +255,30 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
     'おもり',
     ...list(
       setup.weights,
+      (w) => [`${w.mass}g`, along(w.z), `高さ ${mm(w.y)}`].join('・'),
       (w, setW) => [
         field('重さ', number(w.mass, 0.1, (v) => setW({ ...w, mass: v! }), { min: 0.1 }), 'g'),
         field('前後', number(w.z, 1, (v) => setW({ ...w, z: v! })), 'mm'),
         field('左右', number(w.x, 1, (v) => setW({ ...w, x: v! })), 'mm'),
         field('高さ', number(w.y, 0.5, (v) => setW({ ...w, y: v! }), { min: 0 }), 'mm'),
       ],
-      (items) => set({ weights: items }),
+      (items, open) => setList({ weights: items }, open),
       () => ({ mass: 2, x: 0, y: 8, z: 0 }),
       '＋ おもりを足す',
+      opened,
     ),
   );
 
-  root.replaceChildren(basics, tyres, weight, rollers, dampers, brakes, weights);
+  const bodies: Record<MachineTab, HTMLElement[]> = { basics: [basics, weight], tyres: [tyres], rollers: [rollers], dampers: [dampers], brakes: [brakes], weights: [weights] };
+  const tabs = el('div', { className: 'mtabs' });
+  tabs.setAttribute('role', 'tablist');
+  for (const t of MACHINE_TABS) {
+    const n = itemCount(setup, t.tab);
+    const b = el('button', { type: 'button' }, t.name, ...(n ? [el('span', { className: 'mtab-count' }, String(n))] : []));
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(t.tab === pick.tab));
+    b.addEventListener('click', () => setPick({ tab: t.tab, item: null }));
+    tabs.append(b);
+  }
+  root.replaceChildren(tabs, ...bodies[pick.tab]);
 }
