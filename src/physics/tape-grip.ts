@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { MM } from '../course/mesh';
 import { ROAD_FRICTION, tapeFrictionAt, WALL_FRICTION, type TapeZone } from '../course/tape-zones';
 import type { Machine } from './machine';
+import { wheelTyres } from './machine-spec';
 
 // The joint tape under the tyres and against the rollers (#133, owner
 // 2026-10-31): on a floor strip the tyres grip by the tape's friction over
@@ -19,10 +20,12 @@ const at = new Vector3();
 export function touchTape(m: Machine, zones: readonly TapeZone[]): void {
   if (!zones.length) return;
   const { vehicle, spec } = m;
+  const tyres = wheelTyres(spec);
   for (let i = 0; i < vehicle.numWheels(); i++) {
     const c = vehicle.wheelIsInContact(i) ? vehicle.wheelContactPoint(i) : null;
     const tape = c ? tapeFrictionAt(zones, 'floor', at.set(c.x, c.y, c.z).divideScalar(MM), FLOOR_REACH) : null;
-    const grip = spec.grip * (tape === null ? 1 : tape / ROAD_FRICTION);
+    // Each tyre's own grip: the rear ones may differ from the front (#173).
+    const grip = tyres[i].grip * (tape === null ? 1 : tape / ROAD_FRICTION);
     if (Math.abs((vehicle.wheelFrictionSlip(i) ?? 0) - grip) > 1e-6) vehicle.setWheelFrictionSlip(i, grip);
   }
   // The chassis box first, then the rollers in the spec's order.
