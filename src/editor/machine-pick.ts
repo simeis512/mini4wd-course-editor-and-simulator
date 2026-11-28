@@ -5,7 +5,7 @@ import type { MachinePart, MachinePartKind } from '../physics/machine-mesh';
 // tab of the settings) and, in a list of them, the one opened. The 3D look
 // lights up the parts picked, and a part clicked there picks it.
 
-export type MachineTab = 'basics' | 'tyres' | 'rollers' | 'dampers' | 'brakes' | 'weights';
+export type MachineTab = 'basics' | 'tyres' | 'rollers' | 'dampers' | 'brakes' | 'weights' | 'body';
 
 export interface MachinePick {
   tab: MachineTab;
@@ -21,6 +21,7 @@ export const MACHINE_TABS: readonly { tab: MachineTab; name: string; part: Machi
   { tab: 'dampers', name: 'マスダンパー', part: 'damper' },
   { tab: 'brakes', name: 'ブレーキ', part: 'brake' },
   { tab: 'weights', name: 'おもり', part: 'weight' },
+  { tab: 'body', name: 'ボディ', part: 'body' },
 ];
 
 /** The tabs that list items, and the setup's list for each. */

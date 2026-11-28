@@ -40,7 +40,7 @@ export interface Machine {
   spec: MachineSpec;
   body: RAPIER.RigidBody;
   vehicle: RAPIER.DynamicRayCastVehicleController;
-  /** The colliders that touch the course: chassis, rollers and brakes. */
+  /** The colliders that touch the course: chassis, rollers, brakes and body, in that order. */
   colliders: RAPIER.Collider[];
   /** The dampers that ride their shafts, in the order of `spec.dampers` with a stroke. */
   dampers: MovingDamper[];
@@ -100,9 +100,25 @@ export function createMachine(world: RAPIER.World, spec: MachineSpec, position: 
         body,
       ),
     ),
+    // The body (#176): it scrapes fences and ceilings like the chassis; its mass is at its centre of mass below.
+    ...(spec.body
+      ? [
+          world.createCollider(
+            RAPIER.ColliderDesc.cuboid(spec.body.size[0] / 2, spec.body.size[1] / 2, spec.body.size[2] / 2)
+              .setTranslation(spec.body.at[0], spec.body.at[1] - rideHeight(spec), spec.body.at[2])
+              .setMass(0)
+              .setFriction(CHASSIS_FRICTION),
+            body,
+          ),
+        ]
+      : []),
   ];
   const own = new Set(colliders.map((c) => c.handle));
-  const fixed = [...(spec.weights ?? []), ...(spec.dampers ?? []).filter((d) => d.stroke <= 0)];
+  const fixed = [
+    ...(spec.weights ?? []),
+    ...(spec.dampers ?? []).filter((d) => d.stroke <= 0),
+    ...(spec.body ? [{ mass: spec.body.mass, at: spec.body.cg }] : []),
+  ];
   for (const f of fixed) {
     own.add(world.createCollider(massOnly(f.mass).setTranslation(f.at[0], f.at[1] - rideHeight(spec), f.at[2]), body).handle);
   }

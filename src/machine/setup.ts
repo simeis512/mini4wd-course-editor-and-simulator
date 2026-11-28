@@ -83,6 +83,25 @@ export interface WeightSetup {
   z: number;
 }
 
+/**
+ * The body (#176, owner 2026-11-28: weight, centre of mass and outline as
+ * numbers, drawn as a box; no real bodies' shapes): a box over the chassis
+ * that carries its mass at its centre of mass and hits what it reaches.
+ */
+export interface BodySetup {
+  /** g. */
+  mass: number;
+  length: number;
+  width: number;
+  height: number;
+  /** Underside above the road. */
+  bottom: number;
+  /** Middle forward of the chassis middle. */
+  z: number;
+  /** Centre of mass above the road. */
+  cg: number;
+}
+
 export interface MachineSetup {
   name?: string;
   /** Ids in the parts lists. */
@@ -100,6 +119,8 @@ export interface MachineSetup {
   dampers: DamperSetup[];
   brakes: BrakeSetup[];
   weights: WeightSetup[];
+  /** The body, when one is set up; without it the chassis' mass is taken to include one (#176). */
+  body?: BodySetup;
   /** The whole machine weighed on scales, g; without it the mass is estimated from the parts. */
   measuredMass?: number;
 }
@@ -176,10 +197,20 @@ export function withChassis(setup: MachineSetup, chassisId: string): MachineSetu
   return { ...setup, chassis: chassisId, motor };
 }
 
+/**
+ * A body for a chassis to start from (#176, provisional): about the length
+ * and width of the chassis, on top of it, with its mass low in it.
+ */
+export function standardBody(chassisId: string): BodySetup {
+  const c = byId(CHASSIS, chassisId);
+  return { mass: GUIDE_BODY_MASS, length: c.length - 10, width: Math.min(c.width, 90), height: 25, bottom: c.clearance + 15, z: 0, cg: c.clearance + 22 };
+}
+
 /** Mass by part, g: estimated from the parts unless weighed. */
 export interface MassBreakdown {
-  /** The chassis build with batteries (select guide), less its own cells, plus the cells picked. */
+  /** The chassis build with batteries (select guide), less its own cells, plus the cells picked; less a body when one is set up. */
   base: number;
+  body: number;
   rollers: number;
   dampers: number;
   weights: number;
@@ -191,17 +222,20 @@ export interface MassBreakdown {
 
 /** The select guide's builds come with alkaline cells (provisional, #30). */
 const GUIDE_BATTERY = 'alkaline';
+/** The body taken to be in the guide's builds (#176, provisional: a plastic kit body, unweighed). */
+export const GUIDE_BODY_MASS = 12;
 /** Rollers the guide's builds already carry: a 13mm aluminium-like pair at each end (provisional). */
 const GUIDE_ROLLER_MASS = 4 * rollerMass(ROLLER_KINDS[0], 13);
 
 export function massOf(setup: MachineSetup): MassBreakdown {
   const chassis = byId(CHASSIS, setup.chassis);
-  const base = chassis.mass - byId(BATTERIES, GUIDE_BATTERY).mass + byId(BATTERIES, setup.battery).mass - GUIDE_ROLLER_MASS;
+  const base = chassis.mass - byId(BATTERIES, GUIDE_BATTERY).mass + byId(BATTERIES, setup.battery).mass - GUIDE_ROLLER_MASS - (setup.body ? GUIDE_BODY_MASS : 0);
+  const body = setup.body?.mass ?? 0;
   const rollers = setup.rollers.reduce((m, r) => m + (r.side ? 1 : 2) * rollerMass(byId(ROLLER_KINDS, r.kind), r.diameter), 0);
   const dampers = setup.dampers.reduce((m, d) => m + byId(DAMPER_WEIGHTS, d.weight).mass, 0);
   const weights = setup.weights.reduce((m, w) => m + w.mass, 0);
-  const estimated = base + rollers + dampers + weights;
-  return { base, rollers, dampers, weights, estimated, total: setup.measuredMass ?? estimated };
+  const estimated = base + body + rollers + dampers + weights;
+  return { base, body, rollers, dampers, weights, estimated, total: setup.measuredMass ?? estimated };
 }
 
 /** The roller pair each roller comes from, in the order the physics puts the rollers (both of a pair, or its one side). */
@@ -225,8 +259,8 @@ export function setupWarnings(setup: MachineSetup): string[] {
   const chassis = byId(CHASSIS, setup.chassis);
   const width = rollerWidth(setup);
   if (width > REGULATION.width) out.push(`ローラーの幅が ${width}mm で、規定の ${REGULATION.width}mm を超えています`);
-  const front = Math.max(chassis.length / 2, ...setup.rollers.map((r) => r.z + r.diameter / 2), ...setup.brakes.map((b) => b.z + b.length / 2));
-  const back = Math.max(chassis.length / 2, ...setup.rollers.map((r) => -r.z + r.diameter / 2), ...setup.brakes.map((b) => -b.z + b.length / 2));
+  const front = Math.max(chassis.length / 2, ...setup.rollers.map((r) => r.z + r.diameter / 2), ...setup.brakes.map((b) => b.z + b.length / 2), ...(setup.body ? [setup.body.z + setup.body.length / 2] : []));
+  const back = Math.max(chassis.length / 2, ...setup.rollers.map((r) => -r.z + r.diameter / 2), ...setup.brakes.map((b) => -b.z + b.length / 2), ...(setup.body ? [-setup.body.z + setup.body.length / 2] : []));
   if (front + back > REGULATION.length) out.push(`全長が ${Math.round(front + back)}mm で、規定の ${REGULATION.length}mm を超えています`);
   for (const b of setup.brakes) if (b.gap < REGULATION.clearance) out.push(`ブレーキの地上高が ${b.gap}mm で、規定の ${REGULATION.clearance}mm より低くなっています`);
   for (const r of setup.rollers) {
@@ -234,7 +268,13 @@ export function setupWarnings(setup: MachineSetup): string[] {
     if (r.y < r.diameter / 2) out.push(`高さ ${r.y}mm の ${r.diameter}mm ローラーは路面にめり込みます`);
   }
   const mass = massOf(setup);
-  if (mass.total < mass.dampers + mass.weights) out.push('実測の重さが、マスダンパーとおもりの合計より軽くなっています');
+  if (mass.total < mass.dampers + mass.weights + mass.body) out.push('実測の重さが、マスダンパー・おもり・ボディの合計より軽くなっています');
+  const b = setup.body;
+  if (b) {
+    if (b.width > REGULATION.width) out.push(`ボディの幅が ${b.width}mm で、規定の ${REGULATION.width}mm を超えています`);
+    if (b.bottom + b.height > REGULATION.height) out.push(`ボディの高さが路面から ${b.bottom + b.height}mm で、規定の ${REGULATION.height}mm を超えています`);
+    if (b.cg < b.bottom || b.cg > b.bottom + b.height) out.push('ボディの重心の高さが、ボディの外形の外にあります');
+  }
   return out;
 }
 
@@ -264,7 +304,10 @@ export function validateSetup(setup: MachineSetup): void {
     ...setup.dampers.flatMap((d) => [d.x, d.y, d.z, d.stroke]),
     ...setup.brakes.flatMap((b) => [b.z, b.width, b.length, b.gap]),
     ...setup.weights.flatMap((w) => [w.mass, w.x, w.y, w.z]),
+    ...(setup.body ? Object.values(setup.body) : []),
   ];
   if (!numbers.every(Number.isFinite)) throw new Error('マシンの数値が正しくありません');
-  if ((setup.measuredMass ?? 1) <= 0 || setup.weights.some((w) => w.mass <= 0)) throw new Error('重さは 0 より大きくしてください');
+  if ((setup.measuredMass ?? 1) <= 0 || setup.weights.some((w) => w.mass <= 0) || (setup.body && setup.body.mass <= 0)) throw new Error('重さは 0 より大きくしてください');
+  const b = setup.body;
+  if (b && (b.length <= 0 || b.width <= 0 || b.height <= 0)) throw new Error('ボディの大きさは 0 より大きくしてください');
 }

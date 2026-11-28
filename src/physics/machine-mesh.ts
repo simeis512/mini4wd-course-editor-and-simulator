@@ -6,7 +6,9 @@ import { rideHeight, wheelPoints, wheelTyres, type MachineSpec } from './machine
 // box's middle as in the physics.
 
 /** Orange, to stand out on white, red and blue roads. */
-const COLORS = { chassis: '#ff8a1f', tyre: '#1b1d22', roller: '#e8e8e8', damper: '#d4b040', brake: '#f4f4f4', weight: '#8a8f99' };
+const COLORS = { chassis: '#ff8a1f', tyre: '#1b1d22', roller: '#e8e8e8', damper: '#d4b040', brake: '#f4f4f4', weight: '#8a8f99', body: '#6f9be0' };
+/** How solid the body box looks: enough to see the chassis through it (cosmetic, #176). */
+const BODY_OPACITY = 0.45;
 
 /** Millimetres in a metre: the spec is in metres. */
 const M = 1000;
@@ -16,7 +18,7 @@ function mesh(geometry: THREE.BufferGeometry, color: string): THREE.Mesh {
 }
 
 /** Which part a mesh draws, and its place among those parts in the spec (for picking and highlighting, #174). */
-export type MachinePartKind = 'chassis' | 'tyre' | 'roller' | 'damper' | 'brake' | 'weight';
+export type MachinePartKind = 'chassis' | 'tyre' | 'roller' | 'damper' | 'brake' | 'weight' | 'body';
 export interface MachinePart {
   kind: MachinePartKind;
   index: number;
@@ -73,6 +75,13 @@ export function buildMachineMesh(spec: MachineSpec): THREE.Group {
     const weight = tag(mesh(new THREE.SphereGeometry(WEIGHT_DRAWN, 12, 8), COLORS.weight), 'weight', i);
     weight.position.set(w.at[0] * M, (w.at[1] - rideHeight(spec)) * M, w.at[2] * M);
     g.add(weight);
+  }
+  if (spec.body) {
+    const b = spec.body;
+    const box = tag(mesh(new THREE.BoxGeometry(...b.size.map((v) => v * M)), COLORS.body), 'body', 0);
+    Object.assign(box.material as THREE.MeshStandardMaterial, { transparent: true, opacity: BODY_OPACITY, depthWrite: false });
+    box.position.set(b.at[0] * M, (b.at[1] - rideHeight(spec)) * M, b.at[2] * M);
+    g.add(box);
   }
   return g;
 }
