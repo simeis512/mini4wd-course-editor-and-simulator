@@ -40,6 +40,12 @@ export interface RollerPair {
   diameter: number;
   /** Id in `ROLLER_KINDS`. */
   kind: string;
+  /**
+   * Thrust angle, degrees (#178): the rollers' shafts leant with their tops
+   * forward, which holds the machine down on the fences; negative leans
+   * them back and lifts it. None is upright.
+   */
+  thrust?: number;
 }
 
 /**
@@ -97,6 +103,9 @@ export interface MachineSetup {
   /** The whole machine weighed on scales, g; without it the mass is estimated from the parts. */
   measuredMass?: number;
 }
+
+/** The most a roller's thrust angle may lean either way, degrees (#178: real stays lean 0-5°, room to try more). */
+export const MAX_THRUST = 15;
 
 const ROLLER_HEIGHT = 12; // provisional: about where the kits' stays hold them (#30)
 
@@ -237,6 +246,7 @@ export function validateSetup(setup: MachineSetup): void {
   for (const r of setup.rollers) {
     byId(ROLLER_KINDS, r.kind);
     if (!ROLLER_SIZES.includes(r.diameter)) throw new Error(`不明なローラー径: ${r.diameter}`);
+    if (r.thrust !== undefined && !(Math.abs(r.thrust) <= MAX_THRUST)) throw new Error(`スラスト角は ±${MAX_THRUST}° までです`);
   }
   for (const d of setup.dampers) {
     byId(DAMPER_WEIGHTS, d.weight);

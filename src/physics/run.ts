@@ -11,6 +11,7 @@ import { createMachine, damperLifts, driveMachine, type Machine } from './machin
 import { frontReach, type MachineSpec } from './machine-spec';
 import { STANDARD_MACHINE } from './machine-setup';
 import { touchTape } from './tape-grip';
+import { RollerThrust } from './thrust';
 import { createPhysicsWorld } from './world';
 
 // One machine running round a course (#27, #28, spec simulator.md): a fixed
@@ -111,6 +112,8 @@ export class Run {
   private owed = 0;
   /** The joint tape the tyres and rollers run on (#133). */
   private tape: readonly TapeZone[] = [];
+  /** The rollers' thrust angles on the fences (#178). */
+  private thrust: RollerThrust;
 
   private constructor(
     readonly world: RAPIER.World,
@@ -121,6 +124,8 @@ export class Run {
   ) {
     this.spec = machine.spec;
     this.laneIndex = lane;
+    const fences = [...colliders.kinds].filter(([, k]) => k.kind === 'fences').map(([handle]) => handle);
+    this.thrust = new RollerThrust(machine, new Set(fences));
   }
 
   /**
@@ -169,8 +174,10 @@ export class Run {
 
   private step(): void {
     touchTape(this.machine, this.tape);
+    this.thrust.apply();
     driveMachine(this.machine, STEP);
-    this.world.step();
+    this.world.step(this.thrust.events);
+    this.thrust.read(STEP);
     this.time += STEP;
     this.follow();
     this.out = this.checkOut();
@@ -329,7 +336,13 @@ export class Run {
     return damperLifts(this.machine).map((m) => m / MM);
   }
 
+  /** How hard the leant rollers hold the machine down on the fences now, N (lifting: negative; #178). */
+  thrustForce(): number {
+    return this.thrust.total();
+  }
+
   free(): void {
+    this.thrust.free();
     this.world.free();
   }
 }

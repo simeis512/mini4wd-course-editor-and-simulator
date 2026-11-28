@@ -34,6 +34,8 @@ export function buildMachineMesh(spec: MachineSpec): THREE.Group {
   for (const r of spec.rollers) {
     const roller = mesh(new THREE.CylinderGeometry(r.radius * M, r.radius * M, r.height * M, 20), COLORS.roller);
     roller.position.set(r.at[0] * M, (r.at[1] - rideHeight(spec)) * M, r.at[2] * M);
+    // Its shaft leant top forward by the thrust angle (#178).
+    roller.rotation.x = r.thrust ?? 0;
     g.add(roller);
   }
   // Mass dampers (#32): the ones that ride their shafts are named for `liftDampers`, in order.
