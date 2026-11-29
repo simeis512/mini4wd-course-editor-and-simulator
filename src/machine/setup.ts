@@ -204,6 +204,11 @@ export function massOf(setup: MachineSetup): MassBreakdown {
   return { base, rollers, dampers, weights, estimated, total: setup.measuredMass ?? estimated };
 }
 
+/** The roller pair each roller comes from, in the order the physics puts the rollers (both of a pair, or its one side). */
+export function rollerOwners(setup: MachineSetup): number[] {
+  return setup.rollers.flatMap((r, i) => (r.side ? [i] : [i, i]));
+}
+
 /** Widest across the rollers, mm. */
 export const rollerWidth = (setup: MachineSetup) => Math.max(0, ...setup.rollers.map((r) => r.width));
 
