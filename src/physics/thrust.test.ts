@@ -4,7 +4,7 @@ import { basicOval } from '../course/presets';
 import { STANDARD_MACHINE } from './machine-setup';
 import type { MachineSpec } from './machine-spec';
 import { Run } from './run';
-import { FULL_THRUST, THRUST_GRIP, thrustForce } from './thrust';
+import { FULL_SLIP, THRUST_GRIP, thrustForce } from './thrust';
 
 const deg = (d: number) => (d * Math.PI) / 180;
 const leant = (d: number): MachineSpec => ({ ...STANDARD_MACHINE, rollers: STANDARD_MACHINE.rollers.map((r) => ({ ...r, thrust: deg(d) })) });
@@ -25,19 +25,29 @@ async function oval(spec: MachineSpec, seconds = 6) {
 }
 
 describe('roller thrust angles (#178)', () => {
-  it('holds down by a share of the fence push that grows with the angle up to its full', () => {
-    expect(thrustForce(2, 0)).toBe(0);
-    expect(thrustForce(0, FULL_THRUST)).toBe(0);
-    expect(thrustForce(2, FULL_THRUST / 2)).toBeCloseTo(THRUST_GRIP);
-    expect(thrustForce(2, FULL_THRUST)).toBeCloseTo(2 * THRUST_GRIP);
-    expect(thrustForce(2, 3 * FULL_THRUST)).toBeCloseTo(2 * THRUST_GRIP);
+  it('grips against the roller sliding along its shaft, up to a share of the fence push', () => {
+    expect(thrustForce(0, deg(2), 5, 0)).toBe(0);
+    // Upright and holding its height: nothing.
+    expect(thrustForce(2, 0, 5, 0)).toBe(0);
+    // Upright, climbing or sinking: held where it is (#184: MuJoCo).
+    expect(thrustForce(2, 0, 5, 1)).toBeCloseTo(2 * THRUST_GRIP);
+    expect(thrustForce(2, 0, 5, -1)).toBeCloseTo(-2 * THRUST_GRIP);
+    expect(thrustForce(2, 0, 5, FULL_SLIP / 2)).toBeCloseTo(THRUST_GRIP);
+    // Leant top forward and held at its height: pulled down, all the grip at speed.
+    expect(thrustForce(2, deg(2), 5, 0)).toBeCloseTo(2 * THRUST_GRIP);
+    expect(thrustForce(2, deg(2), 5, -5 * Math.sin(deg(2)))).toBeCloseTo(0);
+    // Even leant, sinking fast it is held up.
+    expect(thrustForce(2, deg(2), 5, -1)).toBeCloseTo(-2 * THRUST_GRIP);
     // Leant back, it lifts.
-    expect(thrustForce(2, -FULL_THRUST)).toBeCloseTo(-2 * THRUST_GRIP);
+    expect(thrustForce(2, deg(-2), 5, 0)).toBeCloseTo(-2 * THRUST_GRIP);
+    // Never more than stops the slide.
+    expect(thrustForce(2, 0, 5, 1, 0.1)).toBeCloseTo(0.1);
   });
 
-  it('upright rollers add nothing', async () => {
-    const { mean } = await oval(STANDARD_MACHINE, 1);
-    expect(mean).toBe(0);
+  it('upright rollers on a level oval add next to nothing', async () => {
+    const { state, mean } = await oval(STANDARD_MACHINE, 1);
+    expect(state.out).toBeNull();
+    expect(Math.abs(mean)).toBeLessThan(0.05);
   }, 30000);
 
   it('holds the machine down on the fences of the basic oval, and lifts it when leant back', async () => {
