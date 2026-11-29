@@ -8,7 +8,9 @@ import type { Machine } from './machine';
 // forward rolls a little down the fence as it runs, so its grip is at rest
 // only when the machine sinks at v·sin(angle); held at its height, the fence
 // pulls it down. Leant back, it lifts. Upright, it only holds the height it
-// has. Checked against a MuJoCo machine with turning rollers
+// has. The grip runs along the leant shaft, so holding the machine down
+// also pulls it back: the hold-down is paid for out of its speed. Checked
+// against a MuJoCo machine with turning rollers
 // (/mnt/project-files/research/thrust-mujoco/, #184).
 //
 // Turning rollers on joints run too slowly on the course's fences, so the
@@ -32,7 +34,7 @@ const PUSH_SMOOTHING = 0.005;
 export function thrustForce(push: number, thrust: number, forward: number, up: number, stop = Infinity): number {
   if (push <= 0) return 0;
   // Its slide up the shaft: how fast it climbs past the speed it would roll at.
-  const slide = up + forward * Math.sin(thrust);
+  const slide = up * Math.cos(thrust) + forward * Math.sin(thrust);
   const grip = THRUST_GRIP * push * Math.max(-1, Math.min(1, slide / FULL_SLIP));
   return Math.max(-stop, Math.min(stop, grip));
 }
@@ -68,8 +70,10 @@ export class RollerThrust {
   private byHandle = new Map<number, number>();
   /** Each roller's fence push, N, smoothed while it touches. */
   private push: number[];
-  /** Each roller's last force, N, down +. */
+  /** Each roller's last force along its shaft, N, down +. */
   private force: number[];
+  /** Its part pulling the machine back, N (#184). */
+  private back: number[];
   private queue: RAPIER.EventQueue;
 
   constructor(
@@ -81,6 +85,7 @@ export class RollerThrust {
     this.rollers = machine.spec.rollers.map((r, k) => ({ collider: machine.colliders[k + 1], thrust: r.thrust ?? 0 }));
     this.push = this.rollers.map(() => 0);
     this.force = this.rollers.map(() => 0);
+    this.back = this.rollers.map(() => 0);
     this.rollers.forEach(({ collider }, i) => {
       this.byHandle.set(collider.handle, i);
       collider.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
@@ -118,15 +123,19 @@ export class RollerThrust {
     const touching = this.push.filter((p) => p > 0).length;
     this.rollers.forEach(({ collider, thrust }, i) => {
       this.force[i] = 0;
+      this.back[i] = 0;
       if (this.push[i] <= 0) return;
       const at = collider.translation();
       const v = body.velocityAtPoint(at);
       const forward = v.x * ahead.x + v.y * ahead.y + v.z * ahead.z;
       const up = -(v.x * down.x + v.y * down.y + v.z * down.z);
-      const stop = (STOP_SHARE * Math.abs(up + forward * Math.sin(thrust))) / (dt * touching * invMassDown(body, at, q));
+      const stop = (STOP_SHARE * Math.abs(up * Math.cos(thrust) + forward * Math.sin(thrust))) / (dt * touching * invMassDown(body, at, q));
       const f = thrustForce(this.push[i], thrust, forward, up, stop);
       this.force[i] = f;
-      if (f !== 0) body.addForceAtPoint({ x: down.x * f, y: down.y * f, z: down.z * f }, at, true);
+      // Along the leant shaft, not straight down: holding down costs a pull back of f·sin(angle) (#184).
+      const [c, b] = [f * Math.cos(thrust), f * Math.sin(thrust)];
+      this.back[i] = b;
+      if (f !== 0) body.addForceAtPoint({ x: down.x * c - ahead.x * b, y: down.y * c - ahead.y * b, z: down.z * c - ahead.z * b }, at, true);
     });
   }
 
@@ -147,6 +156,11 @@ export class RollerThrust {
   /** The total grip force at the last step, N, down +: for tests and graphs. */
   total(): number {
     return this.force.reduce((sum, f) => sum + f, 0);
+  }
+
+  /** How hard the grips pull the machine back at the last step, N: what holding down costs (#184). */
+  drag(): number {
+    return this.back.reduce((sum, b) => sum + b, 0);
   }
 
   free(): void {
