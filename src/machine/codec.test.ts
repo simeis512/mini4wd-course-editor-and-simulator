@@ -15,9 +15,9 @@ const full: MachineSetup = {
   rearTyreKind: 'hard',
   measuredMass: 142.3,
   rollers: [
-    { z: 72.5, y: 8, width: 104.5, diameter: 19, kind: 'plastic-bearing' },
+    { z: 72.5, y: 8, width: 104.5, diameter: 19, kind: 'plastic-bearing', thrust: 2.5 },
     { z: -70, y: 23.5, width: 105, diameter: 13, kind: 'rubber-ring' },
-    { side: 'right', z: -60, y: 12, width: 100, diameter: 17, kind: 'alu-bearing' },
+    { side: 'right', z: -60, y: 12, width: 100, diameter: 17, kind: 'alu-bearing', thrust: -1 },
   ],
   dampers: [
     { weight: 'heavy', x: 30, y: 12.5, z: -40, stroke: 4 },
@@ -36,6 +36,22 @@ describe('machine codec (#31)', () => {
   it('round-trips the standard setup without a name', () => {
     const s = standardSetup();
     expect(setupFromBytes(setupToBytes(s))).toEqual(s);
+  });
+
+  it('writes thrust angles only when a roller has one, so older URLs read the same (#178)', () => {
+    const s = standardSetup();
+    const bare = setupToBytes(s);
+    expect(bare[0] & 8).toBe(0);
+    const leant = { ...s, rollers: s.rollers.map((r, i) => (i === 0 ? { ...r, thrust: 2 } : r)) };
+    const bytes = setupToBytes(leant);
+    expect(bytes[0] & 8).toBe(8);
+    expect(setupFromBytes(bytes)).toEqual(leant);
+  });
+
+  it('refuses a thrust angle past the limit', () => {
+    const s = standardSetup();
+    const steep = { ...s, rollers: s.rollers.map((r) => ({ ...r, thrust: 20 })) };
+    expect(() => setupFromBytes(setupToBytes(steep))).toThrow('スラスト角');
   });
 
   it('is short enough for a QR code', async () => {

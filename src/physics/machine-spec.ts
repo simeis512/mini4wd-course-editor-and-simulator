@@ -17,6 +17,8 @@ export interface RollerSpec {
   /** Its own friction and bounce on the fences, else the machine's (#32). */
   friction?: number;
   restitution?: number;
+  /** Thrust angle, radians, top forward + (#178); none is upright. */
+  thrust?: number;
 }
 
 /**

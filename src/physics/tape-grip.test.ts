@@ -11,6 +11,7 @@ import { ROAD_FRICTION, tapeZones, WALL_FRICTION } from '../course/tape-zones';
 import { addCourseColliders } from './course-colliders';
 import { createMachine, driveMachine, type Machine } from './machine';
 import { STANDARD_MACHINE } from './machine-setup';
+import type { MachineSpec } from './machine-spec';
 import { Run, STEP } from './run';
 import { touchTape } from './tape-grip';
 import { createPhysicsWorld } from './world';
@@ -25,7 +26,7 @@ const straights = (tape?: JointTape) => layoutCourse(setTape(chain(Array(4).fill
  * `behind` mm before the joint of pieces 0 and 1, going from 0 to 1; the
  * wheels already looked at the road.
  */
-async function machineAt(layout: Layout, right: number, behind: number): Promise<Machine> {
+async function machineAt(layout: Layout, right: number, behind: number, machine: MachineSpec = spec): Promise<Machine> {
   const world = await createPhysicsWorld();
   addCourseColliders(world, simCourse(layout));
   const pc = layout.pieces[1];
@@ -33,7 +34,7 @@ async function machineAt(layout: Layout, right: number, behind: number): Promise
   // The port faces back into piece 0.
   const back = new Vector3(0, 0, 1).transformDirection(port);
   const at = pointOnFrame(port, right, 0).addScaledVector(back, behind).multiplyScalar(MM);
-  const m = createMachine(world, spec, at, back.clone().negate());
+  const m = createMachine(world, machine, at, back.clone().negate());
   // A step of no time, so that the wheels' rays find the road.
   world.timestep = 0;
   world.step();
@@ -51,6 +52,16 @@ describe('joint tape under the tyres and against the rollers (#133)', () => {
     const slips = [0, 1, 2, 3].map((i) => m.vehicle.wheelFrictionSlip(i)!);
     for (const i of [0, 1]) expect(slips[i]).toBeCloseTo(spec.grip * 0.6);
     for (const i of [2, 3]) expect(slips[i]).toBeCloseTo(spec.grip);
+  });
+
+  it('keeps the rear tyres\' own grip where they differ from the front ones (#173)', async () => {
+    const layout = straights({ floor });
+    const rear = { ...spec.rearTyre ?? { radius: spec.tyreRadius, width: spec.tyreWidth }, grip: spec.grip / 2 };
+    const m = await machineAt(layout, GLOBAL_SPEC.lanePitch, (spec.wheelbase / 2) / MM, { ...spec, rearTyre: rear });
+    touchTape(m, tapeZones(layout));
+    const slips = [0, 1, 2, 3].map((i) => m.vehicle.wheelFrictionSlip(i)!);
+    for (const i of [0, 1]) expect(slips[i]).toBeCloseTo(spec.grip * 0.6);
+    for (const i of [2, 3]) expect(slips[i]).toBeCloseTo(spec.grip / 2);
   });
 
   it('drags the rollers by the wall tape over the fence where one is by a strip, and only there', async () => {

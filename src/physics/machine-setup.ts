@@ -54,7 +54,13 @@ export function specFromSetup(setup: MachineSetup): MachineSpec {
     rollers: setup.rollers.flatMap((r) => {
       const kind = byId(ROLLER_KINDS, r.kind);
       const x = r.width / 2 - r.diameter / 2;
-      const roller = { radius: (r.diameter / 2) * MM, height: kind.thickness * MM, friction: kind.friction, restitution: kind.restitution };
+      const roller = {
+        radius: (r.diameter / 2) * MM,
+        height: kind.thickness * MM,
+        friction: kind.friction,
+        restitution: kind.restitution,
+        ...(r.thrust ? { thrust: (r.thrust * Math.PI) / 180 } : {}),
+      };
       const sides = r.side === 'left' ? [x] : r.side === 'right' ? [-x] : [x, -x];
       return sides.map((sx) => ({ at: xyz(sx, r.y, r.z), ...roller }));
     }),
