@@ -13,15 +13,17 @@ const leant = (d: number): MachineSpec => ({ ...STANDARD_MACHINE, rollers: STAND
 async function oval(spec: MachineSpec, seconds = 6) {
   const run = (await Run.create(layoutCourse(basicOval()), 1, 0, spec))!;
   let sum = 0;
+  let drag = 0;
   let n = 0;
   let s = run.advance(0);
   while (s.time < seconds && !s.out) {
     s = run.advance(0.01);
     sum += run.thrustForce();
+    drag += run.thrustDrag();
     n++;
   }
   run.free();
-  return { state: s, mean: sum / n };
+  return { state: s, mean: sum / n, drag: drag / n };
 }
 
 describe('roller thrust angles (#178)', () => {
@@ -55,6 +57,9 @@ describe('roller thrust angles (#178)', () => {
     expect(down.state.out).toBeNull();
     expect(down.state.laps).toBeGreaterThanOrEqual(2);
     expect(down.mean).toBeGreaterThan(0.05);
+    // Holding down costs a pull back of the force × sin(angle) (#184).
+    expect(down.drag).toBeGreaterThan(0);
+    expect(down.drag).toBeLessThan(down.mean * Math.sin(deg(2)) * 1.5);
     const up = await oval(leant(-2), 3);
     expect(up.mean).toBeLessThan(-0.02);
   }, 60000);

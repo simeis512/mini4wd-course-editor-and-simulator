@@ -343,6 +343,11 @@ export class Run {
     return this.thrust.total();
   }
 
+  /** How hard the leant rollers' grip pulls the machine back now, N (#184). */
+  thrustDrag(): number {
+    return this.thrust.drag();
+  }
+
   free(): void {
     this.thrust.free();
     this.world.free();
