@@ -4,7 +4,7 @@ import type { Layout } from '../course/course';
 import { GLOBAL_SPEC } from '../course/catalog';
 import { MM } from '../course/mesh';
 import { laneStart, lapMarks } from '../course/lap-marks';
-import { laneSpot, simCourse, type SimCourse } from '../course/sim-course';
+import { laneSpot, laneTangent, simCourse, type SimCourse } from '../course/sim-course';
 import { tapeZones, type TapeZone } from '../course/tape-zones';
 import { addCourseColliders, type CourseColliders } from './course-colliders';
 import { createMachine, damperLifts, driveMachine, type Machine } from './machine';
@@ -114,6 +114,8 @@ export class Run {
   private tape: readonly TapeZone[] = [];
   /** The rollers' thrust angles on the fences (#178). */
   private thrust: RollerThrust;
+  /** Which way the lane runs under the machine, for the fences' grip (#184). */
+  private tangent = new Vector3();
 
   private constructor(
     readonly world: RAPIER.World,
@@ -174,7 +176,7 @@ export class Run {
 
   private step(): void {
     touchTape(this.machine, this.tape);
-    this.thrust.apply();
+    this.thrust.apply(STEP, laneTangent(this.course.lanes[this.laneIndex], this.along, this.tangent));
     driveMachine(this.machine, STEP);
     this.world.step(this.thrust.events);
     this.thrust.read(STEP);
@@ -336,7 +338,7 @@ export class Run {
     return damperLifts(this.machine).map((m) => m / MM);
   }
 
-  /** How hard the leant rollers hold the machine down on the fences now, N (lifting: negative; #178). */
+  /** How hard the fences grip the rollers along their shafts now, N, down + (lifting: negative; #178, #184). */
   thrustForce(): number {
     return this.thrust.total();
   }
