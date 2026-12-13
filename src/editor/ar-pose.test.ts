@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MM } from '../course/mesh';
-import { angleDelta, AR_SCALES, arPose, dotCell, edgeArrow, EDGE_INSET, floorPivot, headingOf, nextScale, scaleLabel, turnAbout, twistAngle } from './ar-pose';
+import { angleDelta, AR_SCALES, arPose, dotCell, edgeArrow, EDGE_INSET, floorPivot, floorTurn, headingOf, nextScale, scaleLabel, turnAbout, twistAngle } from './ar-pose';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -113,5 +113,19 @@ describe('edgeArrow (#99)', () => {
     expect(a.y).toBeCloseTo(-(1 - EDGE_INSET));
     expect(a.angle).toBeCloseTo(Math.atan2(-0.5, -0.2));
     expect(edgeArrow(0, 0, true)!.angle).toBeCloseTo(-Math.PI / 2);
+  });
+});
+
+describe('floorTurn', () => {
+  it('turns the same way as turnAbout', () => {
+    const a = new THREE.Vector3(0, 0, 0);
+    const b = new THREE.Vector3(1, 0, 0);
+    const turn = 0.4;
+    const b1 = turnAbout(b, a, turn);
+    expect(floorTurn(a, b, a, b1)).toBeCloseTo(turn);
+  });
+  it('ignores height and where the pair stands', () => {
+    const shift = new THREE.Vector3(2, 0.5, -3);
+    expect(floorTurn(new THREE.Vector3(), new THREE.Vector3(0, 0, 1), shift, shift.clone().add(new THREE.Vector3(0, 1, 1)))).toBeCloseTo(0);
   });
 });

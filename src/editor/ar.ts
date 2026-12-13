@@ -4,6 +4,8 @@ import { MM } from '../course/mesh';
 import { ArGestures } from './ar-gesture';
 import { ArDepth, DEPTH_SENSING } from './ar-depth';
 import { ArScan } from './ar-scan';
+import { ArPanel } from './ar-panel';
+import { ArHands } from './ar-hands';
 import { AR_SCALES, AR_TURN_STEP, arPose, edgeArrow, floorPivot, headingOf, nextScale, scaleLabel, turnAbout } from './ar-pose';
 
 // Three uses a WebXR Layers projection layer whenever the browser offers one.
@@ -32,6 +34,9 @@ const FALLBACK_BELOW = 1.2;
  * aims at until a tap puts it down; it can then be turned, shown at real
  * size or smaller, or put down again. The machine can run on it (#99, run
  * by RunMode), with an arrow at the screen's edge while it is out of sight.
+ * Glasses and headsets (Android XR, #148) cannot show the page over the
+ * view, so there the controls float in the room (`ArPanel`) and pinches
+ * take the place of taps and finger gestures (`ArHands`).
  */
 export class ArMode {
   readonly status: HTMLElement;
@@ -61,6 +66,10 @@ export class ArMode {
   private gestures: ArGestures;
   /** Points to the machine while it is off the screen. */
   private arrow: HTMLElement;
+  /** Whether this session runs in glasses or a headset, without the page over the view (#148). */
+  private headset = false;
+  private panel: ArPanel;
+  private hands: ArHands;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -88,6 +97,13 @@ export class ArMode {
     scene.add(this.reticle);
     this.scan = new ArScan(scene);
     this.depth = new ArDepth(scene);
+    this.panel = new ArPanel(scene);
+    this.hands = new ArHands(scene, renderer, this.panel, {
+      floorY: () => (!this.aiming && this.at ? this.at.y : null),
+      onSelect: () => this.putDown(),
+      onDrag: (from, to) => this.dragFloor(from, to),
+      onTwist: (turn, centre) => this.twistAt(turn, centre),
+    });
 
     const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
     this.buttons = { scale: button('ar-scale'), replace: button('ar-replace'), depth: button('ar-depth'), occlusion: button('ar-occlusion') };
@@ -121,7 +137,14 @@ export class ArMode {
       hooks.onStart();
       this.pivot = this.coursePivot();
       const session = renderer.xr.getSession()!;
-      session.addEventListener('select', () => this.putDown());
+      // Phones show our overlay over the view; glasses and headsets do not (#148).
+      this.headset = !session.domOverlayState;
+      if (this.headset) {
+        this.panel.show();
+        this.hands.start(session);
+        // On see-through glasses colour adds light, so a coloured depth view would wash out the room.
+        if (session.environmentBlendMode === 'additive') this.depth.viewWanted = false;
+      } else session.addEventListener('select', () => this.putDown());
       this.hasDepth = ArDepth.available(session);
       this.hitSource = null;
       this.hitPending = true;
@@ -142,6 +165,8 @@ export class ArMode {
       this.scan.clear();
       this.depth.hide();
       this.gestures.clear();
+      this.panel.hide();
+      this.hands.stop();
       this.arrow.hidden = true;
       this.root.visible = true;
       this.root.matrixAutoUpdate = true;
@@ -163,8 +188,14 @@ export class ArMode {
       this.yaw = headingOf(forward);
       this.faceViewer = false;
     }
-    if (this.hasDepth) this.depth.update(frame, viewer?.views[0], this.aiming);
-    this.pointAtMachine(viewer?.views[0]);
+    if (this.hasDepth) this.depth.update(frame, viewer?.views ?? [], this.aiming);
+    if (this.headset) {
+      if (viewer) {
+        const { position: p, orientation: o } = viewer.transform;
+        this.panel.update(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(o.x, o.y, o.z, o.w));
+      }
+      this.hands.update(frame);
+    } else this.pointAtMachine(viewer?.views[0]);
     if (!this.aiming) return;
     if (this.hitPending) return;
     if (this.hitSource) {
@@ -225,8 +256,13 @@ export class ArMode {
     if (!this.at) return;
     const a = this.floorUnder(from, this.at.y);
     const b = this.floorUnder(to, this.at.y);
-    if (!a || !b) return;
-    this.at.add(b.sub(a));
+    if (a && b) this.dragFloor(a, b);
+  }
+
+  /** Slide the course by the move of a floor point (scene m). */
+  private dragFloor(from: THREE.Vector3, to: THREE.Vector3): void {
+    if (!this.at) return;
+    this.at.add(to.clone().sub(from));
     this.update();
   }
 
@@ -234,7 +270,17 @@ export class ArMode {
   private twist(turn: number, centre: { x: number; y: number }): void {
     if (!this.at) return;
     const c = this.floorUnder(centre, this.at.y);
-    if (c) this.at = turnAbout(this.at, c, turn);
+    if (c) this.twistAt(turn, c);
+    else {
+      this.yaw += turn;
+      this.update();
+    }
+  }
+
+  /** Turn the course by `turn` (radians about the up axis) around a floor point (scene m). */
+  private twistAt(turn: number, centre: THREE.Vector3): void {
+    if (!this.at) return;
+    this.at = turnAbout(this.at, centre, turn);
     this.yaw += turn;
     this.update();
   }
@@ -275,9 +321,15 @@ export class ArMode {
     this.buttons.depth.textContent = this.depth.viewWanted ? '奥行き：表示' : '奥行き：非表示';
     this.buttons.occlusion.hidden = !this.hasDepth;
     this.buttons.occlusion.textContent = this.depth.occlusionWanted ? '隠れ：オン' : '隠れ：オフ';
-    this.status.textContent = !this.aiming
-      ? `${scaleLabel(this.scale)}で表示中。ドラッグで移動、2本指で回転、「置き直す」で選び直し`
-      : this.reticle.visible
+    this.status.textContent = this.headset
+      ? !this.aiming
+        ? `${scaleLabel(this.scale)}で表示中。床をつまんで動かすと移動、両手でつまんでひねると回転`
+        : this.reticle.visible
+          ? '床の輪を見ながら指でつまむと、コースをそこに置きます'
+          : '置きたい床のあたりを見回してください'
+      : !this.aiming
+        ? `${scaleLabel(this.scale)}で表示中。ドラッグで移動、2本指で回転、「置き直す」で選び直し`
+        : this.reticle.visible
           ? '床をタップするとコースをそこに置きます'
           : 'スマホを床に向けて、ゆっくり動かしてください';
   }

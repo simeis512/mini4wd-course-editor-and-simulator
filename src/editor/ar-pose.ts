@@ -66,6 +66,14 @@ export function turnAbout(at: THREE.Vector3, centre: THREE.Vector3, turn: number
   return at.clone().sub(centre).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn).add(centre);
 }
 
+/**
+ * How far two floor points held in the room turned about the up axis when
+ * they moved from `a0`, `b0` to `a1`, `b1` (radians, the sense `turnAbout`
+ * and the course's yaw use), for a two-hand twist in glasses (#148).
+ */
+export function floorTurn(a0: THREE.Vector3, b0: THREE.Vector3, a1: THREE.Vector3, b1: THREE.Vector3): number {
+  return angleDelta(Math.atan2(b0.x - a0.x, b0.z - a0.z), Math.atan2(b1.x - a1.x, b1.z - a1.z));
+}
 
 /** How far in from the screen's edge the arrow to an unseen machine stands, as a share of half the screen (cosmetic). */
 export const EDGE_INSET = 0.12;
