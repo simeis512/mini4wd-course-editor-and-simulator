@@ -8,8 +8,8 @@ const ICONS: Record<string, string> = {
   perspective: 'M3 20h18L17 8H7zm5 0 1.5-12M16 20l-1.5-12M5 14h14',
   run: 'M7 4.5v15l12-7.5z',
   track: 'M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zm1 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z',
-  // The machine from above, front up: from the front it read as the incognito hat and glasses (#185).
-  car: 'M8 4h8v16H8zM5 5h3v4H5zM16 5h3v4h-3zM5 15h3v4H5zM16 15h3v4h-3zM10 2h4',
+  // The machine from above, front up, with its roller bars: from the front it read as the incognito hat and glasses (#185).
+  car: 'M8.5 5h7v14h-7zM5 6h3.5v4H5zM15.5 6H19v4h-3.5zM5 14h3.5v4H5zM15.5 14H19v4h-3.5zM6 2.5h12M6.5 21.5h11',
   undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   redo: 'm15 14 5-5-5-5m5 5H9a5 5 0 0 0 0 10h3',
   save: 'M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 3v5h7V3M7 21v-7h10v7',
