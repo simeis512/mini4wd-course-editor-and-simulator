@@ -12,7 +12,8 @@ const SIDES = [undefined, 'left', 'right'] as const;
  *
  * Format 1, integers as LEB128 varints, signed ones zigzag encoded; parts
  * as their place in the lists in parts.ts (which only grow at the end):
- *   flags: bit0 has name, bit1 has measured mass, bit2 has rear tyres of their own
+ *   flags: bit0 has name, bit1 has measured mass, bit2 has rear tyres of their own,
+ *     bit3 has thrust angles
  *   [name: byte length, UTF-8]
  *   chassis, motor, gear, battery, tyre, tyre kind
  *   [measured mass (0.1 g)]
@@ -21,6 +22,7 @@ const SIDES = [undefined, 'left', 'right'] as const;
  *   damper count, then for each: weight, x, y, z, stroke (0.1 mm)
  *   brake count, then for each: sponge, z, width, length, gap (0.1 mm)
  *   weight count, then for each: mass (0.1 g), x, y, z (0.1 mm)
+ *   [thrust angle of each roller pair (0.1°), #178]
  *
  * New items go at the end of the format with a flag bit or a new version,
  * so older URLs still open (#31 decision 2026-11-08).
@@ -45,7 +47,8 @@ export function setupToBytes(setup: MachineSetup): Uint8Array {
   const w = new Writer();
   const name = setup.name ? new TextEncoder().encode(setup.name) : null;
   const rear = setup.rearTyre !== undefined || setup.rearTyreKind !== undefined;
-  w.uint((name ? 1 : 0) | (setup.measuredMass !== undefined ? 2 : 0) | (rear ? 4 : 0));
+  const thrust = setup.rollers.some((r) => r.thrust !== undefined);
+  w.uint((name ? 1 : 0) | (setup.measuredMass !== undefined ? 2 : 0) | (rear ? 4 : 0) | (thrust ? 8 : 0));
   if (name) {
     w.uint(name.length);
     w.bytes.push(...name);
@@ -83,6 +86,7 @@ export function setupToBytes(setup: MachineSetup): Uint8Array {
     w.uint(Math.round(g.mass * 10));
     for (const v of [g.x, g.y, g.z]) w.tenths(v);
   }
+  if (thrust) for (const r of setup.rollers) w.tenths(r.thrust ?? 0);
   return Uint8Array.from(w.bytes);
 }
 
@@ -129,6 +133,12 @@ export function setupFromBytes(bytes: Uint8Array): MachineSetup {
     const mass = r.uint() / 10;
     const [x, y, z] = [r.tenths(), r.tenths(), r.tenths()];
     setup.weights.push({ mass, x, y, z });
+  }
+  if (flags & 8) {
+    for (const roller of setup.rollers) {
+      const thrust = r.tenths();
+      if (thrust !== 0) roller.thrust = thrust;
+    }
   }
   if (r.pos !== bytes.length) throw new Error('unexpected data after machine');
   validateSetup(setup);

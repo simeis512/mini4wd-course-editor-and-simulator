@@ -4,13 +4,14 @@ import type { Layout } from '../course/course';
 import { GLOBAL_SPEC } from '../course/catalog';
 import { MM } from '../course/mesh';
 import { laneStart, lapMarks } from '../course/lap-marks';
-import { laneSpot, simCourse, type SimCourse } from '../course/sim-course';
+import { laneSpot, laneTangent, simCourse, type SimCourse } from '../course/sim-course';
 import { tapeZones, type TapeZone } from '../course/tape-zones';
 import { addCourseColliders, type CourseColliders } from './course-colliders';
 import { createMachine, damperLifts, driveMachine, type Machine } from './machine';
 import { frontReach, type MachineSpec } from './machine-spec';
 import { STANDARD_MACHINE } from './machine-setup';
 import { touchTape } from './tape-grip';
+import { RollerThrust } from './thrust';
 import { createPhysicsWorld } from './world';
 
 // One machine running round a course (#27, #28, spec simulator.md): a fixed
@@ -111,6 +112,10 @@ export class Run {
   private owed = 0;
   /** The joint tape the tyres and rollers run on (#133). */
   private tape: readonly TapeZone[] = [];
+  /** The rollers' thrust angles on the fences (#178). */
+  private thrust: RollerThrust;
+  /** Which way the lane runs under the machine, for the fences' grip (#184). */
+  private tangent = new Vector3();
 
   private constructor(
     readonly world: RAPIER.World,
@@ -121,6 +126,8 @@ export class Run {
   ) {
     this.spec = machine.spec;
     this.laneIndex = lane;
+    const fences = [...colliders.kinds].filter(([, k]) => k.kind === 'fences').map(([handle]) => handle);
+    this.thrust = new RollerThrust(machine, new Set(fences));
   }
 
   /**
@@ -169,8 +176,10 @@ export class Run {
 
   private step(): void {
     touchTape(this.machine, this.tape);
+    this.thrust.apply(STEP, laneTangent(this.course.lanes[this.laneIndex], this.along, this.tangent));
     driveMachine(this.machine, STEP);
-    this.world.step();
+    this.world.step(this.thrust.events);
+    this.thrust.read(STEP);
     this.time += STEP;
     this.follow();
     this.out = this.checkOut();
@@ -329,7 +338,18 @@ export class Run {
     return damperLifts(this.machine).map((m) => m / MM);
   }
 
+  /** How hard the fences grip the rollers along their shafts now, N, down + (lifting: negative; #178, #184). */
+  thrustForce(): number {
+    return this.thrust.total();
+  }
+
+  /** How hard the leant rollers' grip pulls the machine back now, N (#184). */
+  thrustDrag(): number {
+    return this.thrust.drag();
+  }
+
   free(): void {
+    this.thrust.free();
     this.world.free();
   }
 }

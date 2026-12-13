@@ -5,7 +5,7 @@ import { layoutCourse } from './course';
 import { markIntended, setShift } from './edit';
 import { checkLaps } from './laps';
 import { basicOval, chain } from './presets';
-import { FALL_ZONE_ABOVE, FALL_ZONE_LENGTH, insideBox, laneSpot, pointAlong, simCourse, toTriMesh, type TriMesh } from './sim-course';
+import { FALL_ZONE_ABOVE, FALL_ZONE_LENGTH, insideBox, laneSpot, laneTangent, pointAlong, simCourse, toTriMesh, type TriMesh } from './sim-course';
 import { addStopper, newStopper } from './stoppers';
 import { placeStart } from './timing';
 import { buildPropMeshes } from './props-mesh';
@@ -150,5 +150,17 @@ describe('pointAlong', () => {
     const lane = { points: [new Vector3(0, 0, 0), new Vector3(0, 0, 100), new Vector3(100, 0, 100)], distances: [0, 100, 200] };
     expect(pointAlong(lane, 150).toArray()).toEqual([50, 0, 100]);
     expect(pointAlong(lane, 999).toArray()).toEqual([100, 0, 100]);
+  });
+});
+
+describe('laneTangent (#184)', () => {
+  it('points the way the lane runs between its points, and past its ends', () => {
+    const lane = { points: [new Vector3(0, 0, 0), new Vector3(0, 0, 100), new Vector3(0, 100, 200)], distances: [0, 100, 100 + 100 * Math.SQRT2] };
+    expect(laneTangent(lane, 50).toArray()).toEqual([0, 0, 1]);
+    expect(laneTangent(lane, -10).toArray()).toEqual([0, 0, 1]);
+    const up = laneTangent(lane, 150);
+    expect(up.y).toBeCloseTo(Math.SQRT1_2);
+    expect(up.z).toBeCloseTo(Math.SQRT1_2);
+    expect(laneTangent(lane, 1000).y).toBeCloseTo(Math.SQRT1_2);
   });
 });

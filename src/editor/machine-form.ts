@@ -11,7 +11,7 @@ import {
   TYRE_KINDS,
   TYRES,
 } from '../machine/parts';
-import { kitRollers, massOf, motorsFor, ROLLER_PRESETS, withChassis, type MachineSetup } from '../machine/setup';
+import { kitRollers, massOf, MAX_THRUST, motorsFor, ROLLER_PRESETS, withChassis, type MachineSetup } from '../machine/setup';
 
 // The machine screen's settings (#31): the parts picked and where they go,
 // drawn afresh from the setup after every change.
@@ -139,6 +139,15 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
         field('前後', number(r.z, 0.5, (v) => setR({ ...r, z: v! })), 'mm'),
         field('高さ', number(r.y, 1.5, (v) => setR({ ...r, y: v! }), { min: 0 }), 'mm', 'スペーサー 1.5mm 刻みで上下します（数値は自由に入れられます）'),
         field('幅', number(r.width, 0.5, (v) => setR({ ...r, width: v! }), { min: 0 }), 'mm'),
+        field(
+          'スラスト',
+          number(r.thrust ?? 0, 0.5, (v) => {
+            const { thrust: _, ...rest } = r;
+            setR(v ? { ...rest, thrust: Math.max(-MAX_THRUST, Math.min(MAX_THRUST, v)) } : rest);
+          }),
+          '°',
+          `ローラーの軸の上を前へ倒す角度。+ でフェンスに押し付けられたときマシンを下へ押さえ、- で浮かせます（±${MAX_THRUST}° まで。効き方は仮の値です）`,
+        ),
       ],
       (items) => set({ rollers: items }),
       () => kitRollers(chassis.length)[0],

@@ -45,6 +45,12 @@ describe('specFromSetup (#32)', () => {
     expect(spec.rollers[1].at[0]).toBeCloseTo(-(0.05 - 0.0065), 9);
   });
 
+  it('leans both rollers of a pair by its thrust angle, in radians (#178)', () => {
+    const s = standardSetup();
+    const spec = specFromSetup({ ...s, rollers: [{ ...s.rollers[0], thrust: 2 }, s.rollers[1]] });
+    expect(spec.rollers.map((r) => r.thrust ?? 0)).toEqual([(2 * Math.PI) / 180, (2 * Math.PI) / 180, 0, 0]);
+  });
+
   it('gives the rear wheels their own tyres when set', () => {
     const spec = specFromSetup({ ...standardSetup(), rearTyre: 'large', rearTyreKind: 'low-friction' });
     wheelTyres(spec).forEach((t, i) => expect(t.radius).toBeCloseTo([0.013, 0.013, 0.0155, 0.0155][i], 9));

@@ -155,6 +155,21 @@ export function laneSpot(lane: Pick<SimLane, 'points' | 'distances'>, p: THREE.V
   return best;
 }
 
+/** Which way a lane runs at a distance along it: a unit vector, world, along its points (the first or last piece past its ends). */
+export function laneTangent(lane: Pick<SimLane, 'points' | 'distances'>, along: number, target = new THREE.Vector3()): THREE.Vector3 {
+  const { points, distances } = lane;
+  if (points.length < 2) return target.set(0, 0, 0);
+  let lo = 0;
+  let hi = points.length - 1;
+  // The last point at or before `along`.
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (distances[mid] <= along) lo = mid;
+    else hi = mid;
+  }
+  return target.subVectors(points[lo + 1], points[lo]).normalize();
+}
+
 /**
  * Each lane the simulator runs in, with distances along it: from the start
  * line's piece the way its arrows point (#28), or with no start line from
