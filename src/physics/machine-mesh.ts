@@ -15,46 +15,62 @@ function mesh(geometry: THREE.BufferGeometry, color: string): THREE.Mesh {
   return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
 }
 
+/** Which part a mesh draws, and its place among those parts in the spec (for picking and highlighting, #174). */
+export type MachinePartKind = 'chassis' | 'tyre' | 'roller' | 'damper' | 'brake' | 'weight';
+export interface MachinePart {
+  kind: MachinePartKind;
+  index: number;
+}
+
+function tag<T extends THREE.Object3D>(o: T, kind: MachinePartKind, index: number): T {
+  o.userData.part = { kind, index } satisfies MachinePart;
+  return o;
+}
+
+/** The part a mesh of `buildMachineMesh` draws, if any. */
+export const partOf = (o: THREE.Object3D): MachinePart | null => (o.userData.part as MachinePart | undefined) ?? null;
+
 /** The machine drawn from its spec; its tyres are children named `tyre` that `spinTyres` turns. */
 export function buildMachineMesh(spec: MachineSpec): THREE.Group {
   const g = new THREE.Group();
   g.name = 'machine';
   const [w, h, l] = spec.size;
-  g.add(mesh(new THREE.BoxGeometry(w * M, h * M, l * M), COLORS.chassis));
+  g.add(tag(mesh(new THREE.BoxGeometry(w * M, h * M, l * M), COLORS.chassis), 'chassis', 0));
   const tyres = wheelTyres(spec);
   wheelPoints(spec).forEach(([x, , z], i) => {
     const { radius, width } = tyres[i];
     const t = mesh(new THREE.CylinderGeometry(radius * M, radius * M, width * M, 24).rotateZ(Math.PI / 2), COLORS.tyre);
     t.name = 'tyre';
+    tag(t, 'tyre', i);
     t.userData.radius = radius;
     // Axles a tyre's radius above the road.
     t.position.set(x * M, (radius - rideHeight(spec)) * M, z * M);
     g.add(t);
   });
-  for (const r of spec.rollers) {
-    const roller = mesh(new THREE.CylinderGeometry(r.radius * M, r.radius * M, r.height * M, 20), COLORS.roller);
+  for (const [i, r] of spec.rollers.entries()) {
+    const roller = tag(mesh(new THREE.CylinderGeometry(r.radius * M, r.radius * M, r.height * M, 20), COLORS.roller), 'roller', i);
     roller.position.set(r.at[0] * M, (r.at[1] - rideHeight(spec)) * M, r.at[2] * M);
     // Its shaft leant top forward by the thrust angle (#178).
     roller.rotation.x = r.thrust ?? 0;
     g.add(roller);
   }
   // Mass dampers (#32): the ones that ride their shafts are named for `liftDampers`, in order.
-  for (const d of spec.dampers ?? []) {
+  for (const [i, d] of (spec.dampers ?? []).entries()) {
     const s = d.shape;
     const shape = s.kind === 'cylinder' ? new THREE.CylinderGeometry(s.radius * M, s.radius * M, s.height * M, 20) : new THREE.BoxGeometry(...s.size.map((v) => v * M));
-    const damper = mesh(shape, COLORS.damper);
+    const damper = tag(mesh(shape, COLORS.damper), 'damper', i);
     damper.name = d.stroke > 0 ? 'damper' : 'damper-fixed';
     damper.position.set(d.at[0] * M, (d.at[1] - rideHeight(spec)) * M, d.at[2] * M);
     damper.userData.rest = damper.position.y;
     g.add(damper);
   }
-  for (const b of spec.brakes ?? []) {
-    const pad = mesh(new THREE.BoxGeometry(b.size[0] * M, BRAKE_DRAWN, b.size[1] * M), COLORS.brake);
+  for (const [i, b] of (spec.brakes ?? []).entries()) {
+    const pad = tag(mesh(new THREE.BoxGeometry(b.size[0] * M, BRAKE_DRAWN, b.size[1] * M), COLORS.brake), 'brake', i);
     pad.position.set(b.at[0] * M, b.at[1] * M + BRAKE_DRAWN / 2 - rideHeight(spec) * M, b.at[2] * M);
     g.add(pad);
   }
-  for (const w of spec.weights ?? []) {
-    const weight = mesh(new THREE.SphereGeometry(WEIGHT_DRAWN, 12, 8), COLORS.weight);
+  for (const [i, w] of (spec.weights ?? []).entries()) {
+    const weight = tag(mesh(new THREE.SphereGeometry(WEIGHT_DRAWN, 12, 8), COLORS.weight), 'weight', i);
     weight.position.set(w.at[0] * M, (w.at[1] - rideHeight(spec)) * M, w.at[2] * M);
     g.add(weight);
   }

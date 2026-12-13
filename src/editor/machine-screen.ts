@@ -5,6 +5,7 @@ import { cleanName } from '../course/saves';
 import { specFromSetup } from '../physics/machine-setup';
 import { $, toast } from './dom';
 import { renderMachineForm } from './machine-form';
+import { clampPick, lightOf, pickOfPart, type MachinePick } from './machine-pick';
 import { MachinePreview } from './machine-preview';
 import type { QrHost } from './qr';
 import { fileName } from './share';
@@ -38,6 +39,8 @@ export class MachineScreen {
   private preview: MachinePreview | null = null;
   private ownHash = '';
   private timer = 0;
+  /** The tab and item being set up (#174). */
+  private pick: MachinePick = { tab: 'basics', item: null };
 
   constructor(private host: MachineScreenHost) {
     $('screens').hidden = false;
@@ -123,7 +126,7 @@ export class MachineScreen {
     $('screen-machine').setAttribute('aria-selected', String(screen === 'machine'));
     $('machine-stage').hidden = $('machine-side').hidden = screen !== 'machine';
     if (screen === 'machine') {
-      this.preview ??= new MachinePreview($('machine-preview'));
+      this.preview ??= new MachinePreview($('machine-preview'), (part) => this.setPick(pickOfPart(this.setup, part)));
       this.render();
       void this.renderSaves();
     } else this.host.writeCourseUrl();
@@ -147,8 +150,9 @@ export class MachineScreen {
   private render(): void {
     if (this.screen !== 'machine') return;
     $<HTMLInputElement>('machine-name').value = this.setup.name ?? '';
-    renderMachineForm($('machine-form'), this.setup, (next) => this.change(next));
-    this.preview?.show(specFromSetup(this.setup));
+    this.pick = clampPick(this.setup, this.pick);
+    renderMachineForm($('machine-form'), this.setup, (next) => this.change(next), this.pick, (pick) => this.setPick(pick));
+    this.preview?.show(specFromSetup(this.setup), (part) => lightOf(this.setup, this.pick, part));
     const mass = massOf(this.setup);
     const warnings = setupWarnings(this.setup);
     $('machine-summary').innerHTML =
@@ -156,6 +160,12 @@ export class MachineScreen {
       `<div>重さ ${mass.total.toFixed(1)} g（${this.setup.measuredMass === undefined ? '目安' : '実測'}）・最高速の目安 ${freeSpeedKmh(this.setup).toFixed(1)} km/h・ローラー幅 ${rollerWidth(this.setup)} mm</div>` +
       warnings.map((w) => `<div class="warn">${escape(w)}</div>`).join('');
     this.writeUrl();
+  }
+
+  /** Pick a tab and item to set up: the settings show it and the 3D look lights its parts. */
+  private setPick(pick: MachinePick): void {
+    this.pick = pick;
+    this.render();
   }
 
   private writeUrl(): void {
