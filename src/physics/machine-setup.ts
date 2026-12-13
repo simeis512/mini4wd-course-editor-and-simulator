@@ -38,8 +38,8 @@ export function specFromSetup(setup: MachineSetup): MachineSpec {
     return { mass: w.mass * G, at: xyz(d.x, d.y, d.z), stroke: d.stroke * MM, shape };
   });
   return {
-    // What is left for the chassis box once the dampers and weights have their share.
-    mass: Math.max(mass.total - mass.dampers - mass.weights, 1) * G,
+    // What is left for the chassis box once the dampers, weights and body have their share.
+    mass: Math.max(mass.total - mass.dampers - mass.weights - mass.body, 1) * G,
     size: [chassis.width * BOX_WIDTH_SHARE * MM, BOX_HEIGHT, chassis.length * MM],
     // With other tyres at each end, the chassis sits as on their average (it does not tip in this model).
     clearance: Math.max(MIN_CLEARANCE, (chassis.clearance + ((tyre.diameter + rear.diameter) / 2 - chassis.tyre) / 2) * MM),
@@ -77,6 +77,16 @@ export function specFromSetup(setup: MachineSetup): MachineSpec {
       friction: byId(BRAKE_SPONGES, b.sponge).friction,
     })),
     weights: setup.weights.map((w) => ({ mass: w.mass * G, at: xyz(w.x, w.y, w.z) })),
+    ...(setup.body
+      ? {
+          body: {
+            mass: setup.body.mass * G,
+            size: xyz(setup.body.width, setup.body.height, setup.body.length),
+            at: xyz(0, setup.body.bottom + setup.body.height / 2, setup.body.z),
+            cg: xyz(0, setup.body.cg, setup.body.z),
+          },
+        }
+      : {}),
   };
 }
 

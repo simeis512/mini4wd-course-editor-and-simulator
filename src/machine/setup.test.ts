@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeSpeedKmh, massOf, ROLLER_PRESETS, setupWarnings, standardSetup, validateSetup, withChassis } from './setup';
+import { freeSpeedKmh, massOf, ROLLER_PRESETS, setupWarnings, standardBody, standardSetup, validateSetup, withChassis } from './setup';
 
 describe('standardSetup', () => {
   it('is valid and has nothing to warn about', () => {
@@ -28,12 +28,34 @@ describe('massOf', () => {
     expect(massOf(s).total - massOf({ ...s, battery: 'neo-champ' }).total).toBeCloseTo(8);
   });
 
+  it('swaps the body taken to be in the guide for the one set up (#176)', () => {
+    const s = standardSetup();
+    const body = standardBody(s.chassis);
+    // The starting body weighs what the guide's is taken to: nothing changes.
+    expect(massOf({ ...s, body }).estimated).toBeCloseTo(115);
+    const light = massOf({ ...s, body: { ...body, mass: 5 } });
+    expect(light.body).toBe(5);
+    expect(light.estimated).toBeCloseTo(115 - body.mass + 5);
+  });
+
   it('uses the weighed mass when there is one', () => {
     expect(massOf({ ...standardSetup(), measuredMass: 140 }).total).toBe(140);
   });
 });
 
 describe('setupWarnings', () => {
+  it('passes the starting body and says when a body is too wide or tall, or its centre of mass is outside it (#176)', () => {
+    const s = standardSetup();
+    const body = standardBody(s.chassis);
+    expect(() => validateSetup({ ...s, body })).not.toThrow();
+    expect(setupWarnings({ ...s, body })).toEqual([]);
+    const w = setupWarnings({ ...s, body: { ...body, width: 110, height: 60, cg: 5 } });
+    expect(w.some((x) => x.includes('ボディの幅'))).toBe(true);
+    expect(w.some((x) => x.includes('ボディの高さ'))).toBe(true);
+    expect(w.some((x) => x.includes('重心'))).toBe(true);
+    expect(() => validateSetup({ ...s, body: { ...body, height: 0 } })).toThrow();
+  });
+
   it('says when the rollers are too wide or the brake too low', () => {
     const s = standardSetup();
     const w = setupWarnings({

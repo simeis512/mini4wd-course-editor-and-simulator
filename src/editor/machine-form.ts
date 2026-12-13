@@ -11,7 +11,7 @@ import {
   TYRE_KINDS,
   TYRES,
 } from '../machine/parts';
-import { kitRollers, massOf, MAX_THRUST, motorsFor, ROLLER_PRESETS, withChassis, type MachineSetup } from '../machine/setup';
+import { GUIDE_BODY_MASS, kitRollers, massOf, MAX_THRUST, standardBody, motorsFor, ROLLER_PRESETS, withChassis, type MachineSetup } from '../machine/setup';
 import { itemCount, MACHINE_TABS, type MachinePick, type MachineTab } from './machine-pick';
 
 // The machine screen's settings (#31): the parts picked and where they go,
@@ -146,7 +146,7 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
 
   const weight = section(
     '重さ',
-    el('p', { className: 'hint' }, `パーツからの目安 ${mass.estimated.toFixed(1)} g（シャーシ・電池 ${mass.base.toFixed(1)}、ローラー ${mass.rollers.toFixed(1)}、マスダンパー ${mass.dampers.toFixed(1)}、おもり ${mass.weights.toFixed(1)}）`),
+    el('p', { className: 'hint' }, `パーツからの目安 ${mass.estimated.toFixed(1)} g（シャーシ・電池 ${mass.base.toFixed(1)}、${setup.body ? `ボディ ${mass.body.toFixed(1)}、` : ''}ローラー ${mass.rollers.toFixed(1)}、マスダンパー ${mass.dampers.toFixed(1)}、おもり ${mass.weights.toFixed(1)}）`),
     field(
       '実測',
       number(setup.measuredMass, 0.1, (v) => set({ measuredMass: v }), { min: 0.1, optional: true, placeholder: '空なら目安' }),
@@ -269,7 +269,34 @@ export function renderMachineForm(root: HTMLElement, setup: MachineSetup, change
     ),
   );
 
-  const bodies: Record<MachineTab, HTMLElement[]> = { basics: [basics, weight], tyres: [tyres], rollers: [rollers], dampers: [dampers], brakes: [brakes], weights: [weights] };
+  // The body (#176): numbers for its weight, centre of mass and outline, drawn as a box.
+  const bodyBox = el('input', { type: 'checkbox' });
+  bodyBox.checked = !!setup.body;
+  bodyBox.addEventListener('change', () => set({ body: bodyBox.checked ? standardBody(setup.chassis) : undefined }));
+  const b = setup.body;
+  const setB = (patch: Partial<NonNullable<MachineSetup['body']>>) => b && set({ body: { ...b, ...patch } });
+  const body = section(
+    'ボディ',
+    el(
+      'p',
+      { className: 'hint' },
+      `ボディは箱で近似し、重さを重心の位置に置きます。箱はフェンスや立体交差の天井に当たります。載せないときは、シャーシの重さにキットのボディ（${GUIDE_BODY_MASS}g、仮）が入っているとみなします。高さは路面から。`,
+    ),
+    el('label', { className: 'mcheck' }, bodyBox, 'ボディを載せる'),
+    ...(b
+      ? [
+          field('重さ', number(b.mass, 0.1, (v) => setB({ mass: v! }), { min: 0.1 }), 'g'),
+          field('長さ', number(b.length, 1, (v) => setB({ length: v! }), { min: 1 }), 'mm'),
+          field('幅', number(b.width, 1, (v) => setB({ width: v! }), { min: 1 }), 'mm', `規定 ${REGULATION.width}mm まで`),
+          field('厚み', number(b.height, 1, (v) => setB({ height: v! }), { min: 1 }), 'mm', 'ボディの下面から上面まで'),
+          field('下面の高さ', number(b.bottom, 0.5, (v) => setB({ bottom: v! }), { min: 0 }), 'mm', `路面からボディの下面まで。上面は規定の ${REGULATION.height}mm まで`),
+          field('前後', number(b.z, 1, (v) => setB({ z: v! })), 'mm', 'ボディの真ん中の、シャーシの真ん中からの位置（前が +）'),
+          field('重心の高さ', number(b.cg, 0.5, (v) => setB({ cg: v! }), { min: 0 }), 'mm', '路面からボディの重心まで'),
+        ]
+      : []),
+  );
+
+  const bodies: Record<MachineTab, HTMLElement[]> = { basics: [basics, weight], tyres: [tyres], rollers: [rollers], dampers: [dampers], brakes: [brakes], weights: [weights], body: [body] };
   const tabs = el('div', { className: 'mtabs' });
   tabs.setAttribute('role', 'tablist');
   for (const t of MACHINE_TABS) {

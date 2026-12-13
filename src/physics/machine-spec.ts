@@ -55,8 +55,19 @@ export interface WeightSpec {
   at: [number, number, number];
 }
 
+/** The body (#176): a box over the chassis that touches what it reaches, its mass at its centre of mass. */
+export interface BodySpec {
+  mass: number;
+  /** Width, height, length, m. */
+  size: [number, number, number];
+  /** Middle of the box, as for rollers, m. */
+  at: [number, number, number];
+  /** Centre of mass, as for rollers, m. */
+  cg: [number, number, number];
+}
+
 export interface MachineSpec {
-  /** The chassis box's mass: the whole machine less its dampers and weights, kg. */
+  /** The chassis box's mass: the whole machine less its dampers, weights and body, kg. */
   mass: number;
   /** Chassis box (the body's collider): width, height, length, m. */
   size: [number, number, number];
@@ -90,6 +101,7 @@ export interface MachineSpec {
   dampers?: DamperSpec[];
   brakes?: BrakeSpec[];
   weights?: WeightSpec[];
+  body?: BodySpec;
 }
 
 /** Motor torque at a speed (spec simulator.md 3): straight from the stall torque down to nothing at the free speed, N·m. */
@@ -122,7 +134,13 @@ export function freeSpeed(spec: MachineSpec): number {
 
 /** How far the front of the machine reaches ahead of the chassis middle: the chassis, a front roller or a front tyre, m. */
 export function frontReach(spec: MachineSpec): number {
-  return Math.max(spec.size[2] / 2, spec.wheelbase / 2 + spec.tyreRadius, -spec.wheelbase / 2 + (spec.rearTyre?.radius ?? 0), ...spec.rollers.map((r) => r.at[2] + r.radius));
+  return Math.max(
+    spec.size[2] / 2,
+    spec.wheelbase / 2 + spec.tyreRadius,
+    -spec.wheelbase / 2 + (spec.rearTyre?.radius ?? 0),
+    ...spec.rollers.map((r) => r.at[2] + r.radius),
+    ...(spec.body ? [spec.body.at[2] + spec.body.size[2] / 2] : []),
+  );
 }
 
 /**

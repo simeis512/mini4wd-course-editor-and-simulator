@@ -171,7 +171,7 @@ export const BRAKE_SPONGES: readonly { id: string; name: string; friction: numbe
 ];
 
 /** Regulation limits (Tamiya official rules): widest and longest machine, lowest clearance, mm. */
-export const REGULATION = { width: 105, length: 165, clearance: 1 };
+export const REGULATION = { width: 105, length: 165, clearance: 1, height: 70 };
 
 /**
  * A motor's straight torque–speed line (owner 2026-10-27, #25): one point

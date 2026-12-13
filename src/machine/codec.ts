@@ -13,7 +13,7 @@ const SIDES = [undefined, 'left', 'right'] as const;
  * Format 1, integers as LEB128 varints, signed ones zigzag encoded; parts
  * as their place in the lists in parts.ts (which only grow at the end):
  *   flags: bit0 has name, bit1 has measured mass, bit2 has rear tyres of their own,
- *     bit3 has thrust angles
+ *     bit3 has thrust angles, bit4 has a body
  *   [name: byte length, UTF-8]
  *   chassis, motor, gear, battery, tyre, tyre kind
  *   [measured mass (0.1 g)]
@@ -23,6 +23,7 @@ const SIDES = [undefined, 'left', 'right'] as const;
  *   brake count, then for each: sponge, z, width, length, gap (0.1 mm)
  *   weight count, then for each: mass (0.1 g), x, y, z (0.1 mm)
  *   [thrust angle of each roller pair (0.1°), #178]
+ *   [body: mass (0.1 g), length, width, height, bottom, z, centre of mass height (0.1 mm), #176]
  *
  * New items go at the end of the format with a flag bit or a new version,
  * so older URLs still open (#31 decision 2026-11-08).
@@ -48,7 +49,7 @@ export function setupToBytes(setup: MachineSetup): Uint8Array {
   const name = setup.name ? new TextEncoder().encode(setup.name) : null;
   const rear = setup.rearTyre !== undefined || setup.rearTyreKind !== undefined;
   const thrust = setup.rollers.some((r) => r.thrust !== undefined);
-  w.uint((name ? 1 : 0) | (setup.measuredMass !== undefined ? 2 : 0) | (rear ? 4 : 0) | (thrust ? 8 : 0));
+  w.uint((name ? 1 : 0) | (setup.measuredMass !== undefined ? 2 : 0) | (rear ? 4 : 0) | (thrust ? 8 : 0) | (setup.body ? 16 : 0));
   if (name) {
     w.uint(name.length);
     w.bytes.push(...name);
@@ -87,6 +88,11 @@ export function setupToBytes(setup: MachineSetup): Uint8Array {
     for (const v of [g.x, g.y, g.z]) w.tenths(v);
   }
   if (thrust) for (const r of setup.rollers) w.tenths(r.thrust ?? 0);
+  if (setup.body) {
+    const b = setup.body;
+    w.uint(Math.round(b.mass * 10));
+    for (const v of [b.length, b.width, b.height, b.bottom, b.z, b.cg]) w.tenths(v);
+  }
   return Uint8Array.from(w.bytes);
 }
 
@@ -139,6 +145,11 @@ export function setupFromBytes(bytes: Uint8Array): MachineSetup {
       const thrust = r.tenths();
       if (thrust !== 0) roller.thrust = thrust;
     }
+  }
+  if (flags & 16) {
+    const mass = r.uint() / 10;
+    const [length, width, height, bottom, z, cg] = [r.tenths(), r.tenths(), r.tenths(), r.tenths(), r.tenths(), r.tenths()];
+    setup.body = { mass, length, width, height, bottom, z, cg };
   }
   if (r.pos !== bytes.length) throw new Error('unexpected data after machine');
   validateSetup(setup);

@@ -25,6 +25,7 @@ const full: MachineSetup = {
   ],
   brakes: [{ sponge: 'mild-blue', z: -75, width: 40, length: 10, gap: 1.5 }],
   weights: [{ mass: 2.4, x: -10, y: 5, z: 20 }],
+  body: { mass: 9.5, length: 140, width: 88.5, height: 28, bottom: 18, z: -3, cg: 24.5 },
 };
 
 describe('machine codec (#31)', () => {
