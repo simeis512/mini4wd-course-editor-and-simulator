@@ -197,13 +197,20 @@ export function withChassis(setup: MachineSetup, chassisId: string): MachineSetu
   return { ...setup, chassis: chassisId, motor };
 }
 
+/** How far up the chassis the starting body's sides come, mm above the clearance (#176, provisional: the chassis box is 20mm tall). */
+const BODY_SKIRT = 12;
+/** The starting body's height from its sides to its top, mm (#176, provisional). */
+const BODY_THICKNESS = 14;
+
 /**
  * A body for a chassis to start from (#176, provisional): about the length
- * and width of the chassis, on top of it, with its mass low in it.
+ * and width of the chassis, a thin shell laid over it rather than a block on
+ * top (owner, 2026-12-14): its sides come down over the chassis box, its top
+ * a few mm above it, its mass in the shell.
  */
 export function standardBody(chassisId: string): BodySetup {
   const c = byId(CHASSIS, chassisId);
-  return { mass: GUIDE_BODY_MASS, length: c.length - 10, width: Math.min(c.width, 90), height: 25, bottom: c.clearance + 15, z: 0, cg: c.clearance + 22 };
+  return { mass: GUIDE_BODY_MASS, length: c.length - 10, width: Math.min(c.width, 90), height: BODY_THICKNESS, bottom: c.clearance + BODY_SKIRT, z: 0, cg: c.clearance + BODY_SKIRT + BODY_THICKNESS / 2 };
 }
 
 /** Mass by part, g: estimated from the parts unless weighed. */
