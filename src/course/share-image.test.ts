@@ -3,7 +3,7 @@ import { emptyCourse, layoutCourse } from './course';
 import { addStopper, newStopper } from './stoppers';
 import { checkLaps } from './laps';
 import { basicOval } from './presets';
-import { courseExtent, floorExtent, frameIn, pictureTiles, shareFacts, shareLayout, SHARE_SIZES } from './share-image';
+import { courseExtent, floorExtent, frameIn, luminance, pictureTiles, printColours, shareFacts, shareLayout, SHARE_SIZES } from './share-image';
 
 describe('shareLayout', () => {
   it.each(SHARE_SIZES.map((a) => a.id))('fills the %s picture with the course and the facts band, without overlap', (id) => {
@@ -30,6 +30,15 @@ describe('shareLayout', () => {
     // Social media pictures go to the edge, with the writing at its own size.
     expect(shareLayout('landscape').course.x).toBe(0);
     expect(shareLayout('landscape').unit).toBe(1);
+  });
+
+  it('follows the resolution and margin chosen for printing, within 0–30 mm', () => {
+    const a4 = shareLayout('a4-portrait', 1, { dpi: 150, margin: 0, background: '#ffffff' });
+    expect([a4.width, a4.height, a4.course.x]).toEqual([1240, 1754, 0]);
+    expect(shareLayout('a4-portrait', 1, { dpi: 600, margin: 5, background: '#000000' }).course.x).toBe(118);
+    expect(shareLayout('a4-portrait', 1, { dpi: 300, margin: 99, background: '#ffffff' }).course.x).toBe(354);
+    // Social media pictures keep their size.
+    expect(shareLayout('landscape', 1, { dpi: 600, margin: 20, background: '#ffffff' }).width).toBe(1920);
   });
 
   it('shrinks the whole picture for the preview', () => {
@@ -92,5 +101,23 @@ describe('courseExtent and shareFacts', () => {
 
   it('leaves out the length when a lane is broken, and the size of an empty course', () => {
     expect(shareFacts(null, { x: 0, z: 0 }, 0)).toEqual([{ label: 'ピース', value: '0 個' }]);
+  });
+});
+
+describe('printColours', () => {
+  it('writes dark on a white page and light on a black one, the course a shade off the page', () => {
+    const white = printColours('#ffffff');
+    expect(white.page).toBe('#ffffff');
+    expect(luminance(white.text)).toBeLessThan(0.05);
+    expect(white.course).not.toBe(white.page);
+    expect(luminance(white.course)).toBeGreaterThan(0.85);
+    const black = printColours('#000000');
+    expect(luminance(black.text)).toBeGreaterThan(0.7);
+    expect(luminance(black.muted)).toBeGreaterThan(luminance(black.page));
+  });
+
+  it('picks the writing by how light a chosen colour is', () => {
+    expect(luminance(printColours('#ffe08a').text)).toBeLessThan(0.05);
+    expect(luminance(printColours('#1d3b6e').text)).toBeGreaterThan(0.7);
   });
 });

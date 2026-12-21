@@ -37,13 +37,27 @@ export interface ShareLayout {
   unit: number;
 }
 
-/** Dots per inch of the pictures for printing. provisional: the usual for print (#198). */
-export const PRINT_DPI = 300;
-/** Blank paper round a printed picture, mm. provisional: most printers cannot print the edge (#198). */
-export const PRINT_MARGIN_MM = 10;
+/** How a picture for printing is made (#198 詳細設定). */
+export interface PrintSettings {
+  /** Dots per inch. */
+  dpi: number;
+  /** Blank paper round the picture, mm. */
+  margin: number;
+  /** The paper's colour behind everything, `#rrggbb`. */
+  background: string;
+}
 
-const pixelsOf = (mm: number) => Math.round((mm / 25.4) * PRINT_DPI);
-const paper = (id: ShareSize, label: string, w: number, h: number): ShareSizeInfo => ({ id, label, width: pixelsOf(w), height: pixelsOf(h), paper: { w, h } });
+/** Resolutions offered for printing, dpi. */
+export const PRINT_DPIS: readonly number[] = [150, 300, 600];
+/** Margins allowed, mm. */
+export const PRINT_MARGIN_RANGE = { min: 0, max: 30 } as const;
+/** provisional: 300 dpi is the usual for print, and most printers cannot print the last 10 mm or so of the edge (#198). */
+export const PRINT_DEFAULTS: PrintSettings = { dpi: 300, margin: 10, background: '#ffffff' };
+
+const pixelsOf = (mm: number, dpi: number) => Math.round((mm / 25.4) * dpi);
+const paper = (id: ShareSize, label: string, w: number, h: number): ShareSizeInfo => ({
+  id, label, width: pixelsOf(w, PRINT_DEFAULTS.dpi), height: pixelsOf(h, PRINT_DEFAULTS.dpi), paper: { w, h },
+});
 
 /** Sizes offered: 16:9 or 9:16 for social media (#75 決定事項), A4 and A3 for printing (#198). */
 export const SHARE_SIZES: readonly ShareSizeInfo[] = [
@@ -64,14 +78,16 @@ const BASE_LONG_SIDE = 1920;
 
 /**
  * The course on the left and the facts on the right (landscape), or the
- * course above them (portrait); on paper, inside a blank margin. `scale`
- * shrinks the whole picture, as for the preview.
+ * course above them (portrait); on paper, at `print`'s resolution inside its
+ * margin. `scale` shrinks the whole picture, as for the preview.
  */
-export function shareLayout(id: ShareSize, scale = 1): ShareLayout {
+export function shareLayout(id: ShareSize, scale = 1, print: PrintSettings = PRINT_DEFAULTS): ShareLayout {
   const size = shareSize(id);
-  const width = Math.round(size.width * scale);
-  const height = Math.round(size.height * scale);
-  const m = size.paper ? Math.round(pixelsOf(PRINT_MARGIN_MM) * scale) : 0;
+  const full = size.paper ? { w: pixelsOf(size.paper.w, print.dpi), h: pixelsOf(size.paper.h, print.dpi) } : { w: size.width, h: size.height };
+  const width = Math.round(full.w * scale);
+  const height = Math.round(full.h * scale);
+  const margin = Math.min(Math.max(print.margin, PRINT_MARGIN_RANGE.min), PRINT_MARGIN_RANGE.max);
+  const m = size.paper ? Math.round(pixelsOf(margin, print.dpi) * scale) : 0;
   const [x, y, w, h] = [m, m, width - 2 * m, height - 2 * m];
   const unit = Math.max(w, h) / BASE_LONG_SIDE;
   if (w >= h) {
@@ -158,4 +174,50 @@ export function shareFacts(laps: LapCheck | null, extent: { x: number; z: number
   if (long > 0) facts.push({ label: '大きさ', value: `${metres(long)} × ${metres(short)}` });
   facts.push({ label: 'ピース', value: `${pieces} 個` });
   return facts;
+}
+
+/** The colours of a picture: the page, behind the course, the facts band and the writing. */
+export interface PictureColours {
+  page: string;
+  course: string;
+  panel: string;
+  text: string;
+  muted: string;
+}
+
+const rgbOf = (hex: string): [number, number, number] => {
+  const n = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  const v = n ? parseInt(n[1], 16) : 0xffffff;
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+};
+const hexOf = (rgb: number[]) => `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
+const mix = (a: number[], b: number[], t: number) => a.map((c, i) => c + (b[i] - c) * t);
+
+/** Relative brightness of a colour, 0 (black) to 1 (white), as WCAG counts it. */
+export function luminance(hex: string): number {
+  const [r, g, b] = rgbOf(hex).map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Share of the way from the page towards the writing taken by the course's background. provisional: just sets it apart. */
+const COURSE_TINT = 0.04;
+
+/**
+ * The colours on paper of `background`: the writing dark on a light page and
+ * light on a dark one, and the course's part a shade off the page (#198).
+ */
+export function printColours(background: string): PictureColours {
+  const page = rgbOf(background);
+  const dark = luminance(background) < 0.18;
+  const ink = dark ? [232, 234, 237] : [27, 29, 34];
+  return {
+    page: hexOf(page),
+    course: hexOf(mix(page, ink, COURSE_TINT)),
+    panel: hexOf(page),
+    text: hexOf(ink),
+    muted: hexOf(mix(page, ink, 0.62)),
+  };
 }

@@ -3,7 +3,10 @@ import type { LapCheck } from '../course/laps';
 import { makeQr, QR_QUIET_MODULES } from '../course/qr';
 import { cardPixels, qrCard } from '../course/qr-card';
 import { jpegPdf } from '../course/pdf';
-import { courseExtent, frameIn, SHARE_SIZES, shareFacts, shareLayout, shareSize, type Rect, type ShareSize } from '../course/share-image';
+import {
+  courseExtent, frameIn, PRINT_DEFAULTS, PRINT_DPIS, PRINT_MARGIN_RANGE, printColours, SHARE_SIZES, shareFacts, shareLayout, shareSize,
+  type PictureColours, type PrintSettings, type Rect, type ShareSize,
+} from '../course/share-image';
 import { foldPanel } from './side-panel';
 import { $, toast } from './dom';
 import { download } from './share';
@@ -39,19 +42,13 @@ const PREVIEW_WIDTH = 1200;
 /** How well the picture in a PDF is kept, 0–1. provisional: sharp lines and QR code at a modest size (#198). */
 const PDF_JPEG_QUALITY = 0.92;
 
-interface Colours {
-  page: string;
-  /** Behind the course. */
-  course?: string;
-  panel: string;
-  text: string;
-  muted: string;
-}
+/** Remembers the settings for printing (#198 詳細設定). */
+const PRINT_KEY = 'share.print';
+/** The black offered for the paper. */
+const BLACK = '#000000';
 
-/** On screen: the editor's own dark look. */
-const SCREEN: Colours = { page: '#1b1d22', panel: '#24272e', text: '#e8eaed', muted: '#9aa0a6' };
-/** On paper: white, with dark writing, to save ink (#198). provisional: course background. */
-const PAPER: Colours = { page: '#ffffff', course: '#f4f5f7', panel: '#ffffff', text: '#1b1d22', muted: '#5f6368' };
+/** On screen: the editor's own dark look; the course keeps the view's own background. */
+const SCREEN: Omit<PictureColours, 'course'> & { course?: string } = { page: '#1b1d22', panel: '#24272e', text: '#e8eaed', muted: '#9aa0a6' };
 
 const FONT = 'system-ui, sans-serif';
 /** App name decided in #81, with the unofficial mark. */
@@ -91,6 +88,7 @@ function drawQr(ctx: CanvasRenderingContext2D, url: string, x: number, y: number
 
 export class ShareImage {
   private size: ShareSize = 'landscape';
+  private print: PrintSettings = { ...PRINT_DEFAULTS };
   private timer = 0;
   private panel = $('share-panel');
   private views = [$('view2d'), $('view3d')];
@@ -99,6 +97,10 @@ export class ShareImage {
     try {
       const kept = localStorage.getItem(SIZE_KEY);
       if (SHARE_SIZES.some((a) => a.id === kept)) this.size = kept as ShareSize;
+      const print = JSON.parse(localStorage.getItem(PRINT_KEY) ?? '{}') as Partial<PrintSettings>;
+      if (PRINT_DPIS.includes(print.dpi as number)) this.print.dpi = print.dpi!;
+      if (typeof print.margin === 'number') this.print.margin = print.margin;
+      if (typeof print.background === 'string' && /^#[0-9a-f]{6}$/i.test(print.background)) this.print.background = print.background;
     } catch {
       // Storage blocked: start landscape.
     }
@@ -109,7 +111,45 @@ export class ShareImage {
     $('share-save-pdf').addEventListener('click', () => void this.save('pdf'));
     for (const a of SHARE_SIZES) $(`share-${a.id}`).addEventListener('click', () => this.setSize(a.id));
     for (const id of ['share-name', 'share-facts', 'share-qr']) $(id).addEventListener('input', () => this.later());
+    this.printForm();
     new ResizeObserver(() => this.isOpen && this.frame()).observe($('stage'));
+  }
+
+  /** The detailed settings for printing: resolution, margin and the paper's colour. */
+  private printForm(): void {
+    const dpi = $<HTMLSelectElement>('share-dpi');
+    for (const d of PRINT_DPIS) dpi.add(new Option(`${d} dpi`, String(d)));
+    const margin = $<HTMLInputElement>('share-margin');
+    Object.assign(margin, { min: String(PRINT_MARGIN_RANGE.min), max: String(PRINT_MARGIN_RANGE.max) });
+    const custom = $<HTMLInputElement>('share-bg-colour');
+    const show = () => {
+      const { background } = this.print;
+      dpi.value = String(this.print.dpi);
+      margin.value = String(this.print.margin);
+      const kind = background === PRINT_DEFAULTS.background ? 'white' : background === BLACK ? 'black' : 'custom';
+      $<HTMLInputElement>(`share-bg-${kind}`).checked = true;
+      if (kind === 'custom') custom.value = background;
+    };
+    const change = (next: Partial<PrintSettings>) => {
+      this.print = { ...this.print, ...next };
+      try {
+        localStorage.setItem(PRINT_KEY, JSON.stringify(this.print));
+      } catch {
+        // Storage blocked: the settings last until the page is closed.
+      }
+      show();
+      this.later();
+    };
+    dpi.addEventListener('change', () => change({ dpi: Number(dpi.value) }));
+    margin.addEventListener('change', () => {
+      const mm = Number(margin.value);
+      change({ margin: Number.isFinite(mm) ? Math.min(Math.max(Math.round(mm), PRINT_MARGIN_RANGE.min), PRINT_MARGIN_RANGE.max) : PRINT_DEFAULTS.margin });
+    });
+    $('share-bg-white').addEventListener('change', () => change({ background: PRINT_DEFAULTS.background }));
+    $('share-bg-black').addEventListener('change', () => change({ background: BLACK }));
+    $('share-bg-custom').addEventListener('change', () => change({ background: custom.value }));
+    custom.addEventListener('input', () => change({ background: custom.value }));
+    show();
   }
 
   get isOpen(): boolean {
@@ -142,8 +182,8 @@ export class ShareImage {
       // Storage blocked: the choice lasts until the page is closed.
     }
     for (const a of SHARE_SIZES) $(`share-${a.id}`).setAttribute('aria-pressed', String(a.id === size));
-    // A PDF has the paper's size, so it is offered for printing only.
-    $('share-save-pdf').hidden = !shareSize(size).paper;
+    // A PDF has the paper's size, so it is offered for printing only, as are the settings for paper.
+    $('share-save-pdf').hidden = $('share-print-options').hidden = !shareSize(size).paper;
     this.frame();
     // Once the views have their new shape, frame the course in it.
     requestAnimationFrame(() => this.host.view.fit());
@@ -152,7 +192,7 @@ export class ShareImage {
   /** Shape the views to the course's part of the picture, so what is on screen is what is saved. */
   private frame(): void {
     const stage = $('stage');
-    const { course } = shareLayout(this.size);
+    const { course } = shareLayout(this.size, 1, this.print);
     const f: Rect = frameIn(stage.clientWidth, stage.clientHeight, course.w / course.h, FRAME_MARGIN);
     stage.classList.add('framing');
     for (const v of this.views) Object.assign(v.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
@@ -167,7 +207,7 @@ export class ShareImage {
   }
 
   private async preview(): Promise<void> {
-    const picture = await this.compose(Math.min(1, PREVIEW_WIDTH / shareSize(this.size).width));
+    const picture = await this.compose(Math.min(1, PREVIEW_WIDTH / shareLayout(this.size, 1, this.print).width));
     const canvas = $<HTMLCanvasElement>('share-preview');
     canvas.width = picture.width;
     canvas.height = picture.height;
@@ -176,8 +216,8 @@ export class ShareImage {
 
   /** The picture, shrunk by `scale` (as for the preview). */
   private async compose(scale = 1): Promise<HTMLCanvasElement> {
-    const { width, height, course, info, unit: u } = shareLayout(this.size, scale);
-    const colours = shareSize(this.size).paper ? PAPER : SCREEN;
+    const { width, height, course, info, unit: u } = shareLayout(this.size, scale, this.print);
+    const colours = shareSize(this.size).paper ? printColours(this.print.background) : SCREEN;
     const out = document.createElement('canvas');
     out.width = width;
     out.height = height;
