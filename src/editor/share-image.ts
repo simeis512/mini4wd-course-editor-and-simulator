@@ -38,7 +38,8 @@ const PANEL = '#24272e';
 const TEXT = '#e8eaed';
 const MUTED = '#9aa0a6';
 const FONT = 'system-ui, sans-serif';
-const APP_NAME = 'ミニ四駆コース作成シミュレーター';
+/** App name decided in #81, with the unofficial mark. */
+const APP_NAME = 'Mini4WD Lab（非公式）';
 
 /** Write `text` at (x, y) from the top left, no wider than `max`. */
 function write(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, max: number, bold = false): void {
