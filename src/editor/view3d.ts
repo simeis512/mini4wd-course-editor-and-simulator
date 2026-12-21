@@ -5,6 +5,7 @@ import type { Clash } from '../course/clash';
 import { portKey, sameJoint, type Layout } from '../course/course';
 import { GLOBAL_SPEC } from '../course/catalog';
 import { MM } from '../course/mesh';
+import { pictureTiles } from '../course/share-image';
 import { HOSE_DIAMETER } from '../course/stoppers';
 import { ArMode } from './ar';
 import { grabs, TAP_SLOP, type DragHandlers, type PickHandlers, type Selection } from './selection';
@@ -37,6 +38,8 @@ import { hitAt, marksNear, raycaster, type PickState } from './pick3d';
 import { cyclePick, markStacks, stackLabel } from './mark-pick';
 
 const BACKGROUND = new THREE.Color(0x1b1d22);
+/** Largest side of one tile of a big picture, px. provisional: well inside what phones can draw (#198). */
+const SNAPSHOT_TILE = 2048;
 
 /**
  * 3D orbit view of the course, with AR (WebXR) for viewing only. Dragging
@@ -464,21 +467,30 @@ export class OrbitView implements EditorView {
   }
 
   /** The course as it is in view now, without the editing marks, `width` × `height` pixels (the view's shape) (#75). */
-  snapshot(width: number, height: number): HTMLCanvasElement {
-    const { renderer } = this;
+  snapshot(width: number, height: number, background?: string): HTMLCanvasElement {
+    const { renderer, camera, scene } = this;
     const ratio = renderer.getPixelRatio();
     const marks = [this.markers, this.outlines, this.clashMarks];
-    // Drawn larger and copied off in one go, so the page never shows it.
-    renderer.setPixelRatio(width / (this.container.clientWidth || 1));
+    const backdrop = scene.background;
+    if (background) scene.background = new THREE.Color(background);
     marks.forEach((m) => (m.visible = false));
-    renderer.render(this.scene, this.camera);
     const out = document.createElement('canvas');
     out.width = width;
     out.height = height;
-    out.getContext('2d')!.drawImage(renderer.domElement, 0, 0, width, height);
+    const ctx = out.getContext('2d')!;
+    // Drawn larger and copied off in one go, so the page never shows it; a
+    // picture for printing is too big for some devices, so it is drawn a tile at a time (#198).
+    for (const t of pictureTiles(width, height, SNAPSHOT_TILE)) {
+      camera.setViewOffset(width, height, t.x, t.y, t.w, t.h);
+      renderer.setPixelRatio(t.w / (this.container.clientWidth || 1));
+      renderer.render(scene, camera);
+      ctx.drawImage(renderer.domElement, t.x, t.y, t.w, t.h);
+    }
+    camera.clearViewOffset();
     marks.forEach((m) => (m.visible = true));
+    scene.background = backdrop;
     renderer.setPixelRatio(ratio);
-    renderer.render(this.scene, this.camera);
+    renderer.render(scene, camera);
     return out;
   }
 

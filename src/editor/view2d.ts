@@ -12,7 +12,7 @@ import { JOINT_HIT, PORT_HIT, type DragHandlers, type PickHandlers, type Selecti
 import { candidates, cyclePick, type MarkHit } from './mark-pick';
 import type { EditorView, RunMarks } from './view';
 import { perfSpan } from './perf';
-import { paint2d, portPoint } from './paint2d';
+import { paint2d, portPoint, type PaintTarget } from './paint2d';
 import { Gesture2d } from './gesture2d';
 
 /**
@@ -196,15 +196,15 @@ export class TopView implements EditorView {
   }
 
   /** The course as it is in view now, without selection, joints, ports or marks, `width` × `height` pixels (the view's shape). */
-  snapshot(width: number, height: number): HTMLCanvasElement {
+  snapshot(width: number, height: number, background?: string): HTMLCanvasElement {
     const out = document.createElement('canvas');
     out.width = width;
     out.height = height;
-    this.paint({ ctx: out.getContext('2d')!, ratio: width / (this.canvas.clientWidth || 1) });
+    this.paint({ ctx: out.getContext('2d')!, ratio: width / (this.canvas.clientWidth || 1), background });
     return out;
   }
 
-  private paint(target?: { ctx: CanvasRenderingContext2D; ratio: number }): void {
+  private paint(target?: PaintTarget): void {
     paint2d({
       canvas: this.canvas, ctx: this.ctx, camera: this.camera, layout: this.layout,
       outlines: this.outlines, order: this.order, selection: this.selection,

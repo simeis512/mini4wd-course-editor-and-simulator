@@ -44,8 +44,17 @@ export function portPoint(p: Pick<Painter, 'toScreen'>, layout: Layout, ref: Por
   return p.toScreen(...xz(pointOnFrame(layout.pieces[ref.piece].ports[ref.port], 0, 0, new Vector3())));
 }
 
-/** Draw the view on the page, or only the course onto `target` at `ratio` pixels to the view's pixel. */
-export function paint2d(state: PaintState, target?: { ctx: CanvasRenderingContext2D; ratio: number }): void {
+/** Where a picture of the course is drawn instead of the page (#75). */
+export interface PaintTarget {
+  ctx: CanvasRenderingContext2D;
+  /** Pixels to the view's pixel. */
+  ratio: number;
+  /** Fills behind the course instead of the view's own colour, as white for printing (#198). */
+  background?: string;
+}
+
+/** Draw the view on the page, or only the course onto `target`. */
+export function paint2d(state: PaintState, target?: PaintTarget): void {
   const { canvas, ctx: viewContext, camera, layout, outlines, order, selection, heightView, runMarks, clashes, stoppersShown, heights } = state;
   const ctx = target?.ctx ?? viewContext;
   const dpr = target?.ratio ?? (window.devicePixelRatio || 1);
@@ -58,7 +67,7 @@ export function paint2d(state: PaintState, target?: { ctx: CanvasRenderingContex
     canvas.height = Math.round(h * dpr);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#1b1d22';
+  ctx.fillStyle = target?.background ?? '#1b1d22';
   ctx.fillRect(0, 0, w, h);
   const toWorld = (sx: number, sy: number) => camera.toWorld(sx, sy, w, h);
   const shown = (piece: number) => atLevel(heights[piece] ?? [0, 0], heightView.level);
