@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ミニ四駆コース作成シミュレーター</title>
+    <title>Mini4WD Lab（非公式）ミニ四駆コース作成シミュレーター</title>
     <style>
       :root {
         --bg: #1b1d22;
@@ -21,6 +21,8 @@
       body { display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr 300px; grid-template-areas: 'bar bar' 'stage panel'; overflow: hidden; transition: grid-template-columns 0.25s ease, grid-template-rows 0.25s ease; }
       #toolbar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
       #toolbar h1 { font-size: 15px; margin: 0 8px 0 0; white-space: nowrap; }
+      /* App name decided in #81: "Mini4WD Lab" with a small 非公式 mark so it is not mistaken for Tamiya's own. */
+      #toolbar h1 .unofficial { font-size: 10px; font-weight: normal; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 2px; }
       #toolbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
       #toolbar { position: relative; z-index: 10; }
       /* Buttons with an icon (#106): icon and words side by side; on narrow screens the icon only. */
@@ -305,7 +307,7 @@
   </head>
   <body>
     <header id="toolbar">
-      <h1>ミニ四駆コースエディタ</h1>
+      <h1>Mini4WD Lab <small class="unofficial">非公式</small></h1>
       <!-- Switching between the course and machine screens (#31): shown once the machine screen exists. -->
       <div id="screens" role="tablist" aria-label="画面" hidden>
         <button id="screen-course" role="tab" aria-selected="true" data-icon="track" title="コースを作る"><span class="label">コース</span></button>
@@ -687,7 +689,8 @@
     </dialog>
     <dialog id="about-dialog" aria-labelledby="about-title">
       <form method="dialog"><button class="close" aria-label="閉じる">×</button></form>
-      <h2 id="about-title">ミニ四駆コース作成シミュレーター</h2>
+      <h2 id="about-title">Mini4WD Lab</h2>
+      <p class="hint">ミニ四駆コース作成シミュレーター（非公式）</p>
       <p id="about-version" class="hint"></p>
       <p>ミニ四駆・ジャパンカップジュニアサーキットは株式会社タミヤの商標です。本アプリはタミヤとは関係のない非公式アプリです。</p>
       <h3>データの扱い</h3>
