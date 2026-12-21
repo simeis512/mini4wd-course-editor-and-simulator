@@ -3,16 +3,27 @@ import type { LapCheck } from './laps';
 import { roadOutline, trackEdge, worldTracks } from './mesh';
 import { stopperBounds } from './stoppers';
 
-// The picture of a course for sharing on social media (#75): how it is laid
-// out, and the facts written beside the course.
+// The picture of a course for sharing on social media (#75) or printing
+// (#198): how it is laid out, and the facts written beside the course.
 
-export type ShareAspect = 'landscape' | 'portrait';
+/** The picture's size: for social media (#75) or for printing on paper (#198). */
+export type ShareSize = 'landscape' | 'portrait' | 'a4-landscape' | 'a4-portrait' | 'a3-landscape' | 'a3-portrait';
 
 export interface Rect {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+export interface ShareSizeInfo {
+  id: ShareSize;
+  label: string;
+  /** Pixels. */
+  width: number;
+  height: number;
+  /** The paper it is printed on, mm across × down; none for social media. */
+  paper?: { w: number; h: number };
 }
 
 export interface ShareLayout {
@@ -22,26 +33,71 @@ export interface ShareLayout {
   course: Rect;
   /** The band for the facts and the QR code. */
   info: Rect;
+  /** Pixels to one pixel of the 1920 × 1080 picture, for the size of the writing. */
+  unit: number;
 }
 
-/** Sizes offered (#75 決定事項: 16:9 or 9:16 to start with), in pixels. */
-export const SHARE_ASPECTS: readonly { id: ShareAspect; label: string; width: number; height: number }[] = [
+/** Dots per inch of the pictures for printing. provisional: the usual for print (#198). */
+export const PRINT_DPI = 300;
+/** Blank paper round a printed picture, mm. provisional: most printers cannot print the edge (#198). */
+export const PRINT_MARGIN_MM = 10;
+
+const pixelsOf = (mm: number) => Math.round((mm / 25.4) * PRINT_DPI);
+const paper = (id: ShareSize, label: string, w: number, h: number): ShareSizeInfo => ({ id, label, width: pixelsOf(w), height: pixelsOf(h), paper: { w, h } });
+
+/** Sizes offered: 16:9 or 9:16 for social media (#75 決定事項), A4 and A3 for printing (#198). */
+export const SHARE_SIZES: readonly ShareSizeInfo[] = [
   { id: 'landscape', label: '横 16:9', width: 1920, height: 1080 },
   { id: 'portrait', label: '縦 9:16', width: 1080, height: 1920 },
+  paper('a4-landscape', 'A4 横', 297, 210),
+  paper('a4-portrait', 'A4 縦', 210, 297),
+  paper('a3-landscape', 'A3 横', 420, 297),
+  paper('a3-portrait', 'A3 縦', 297, 420),
 ];
+
+export const shareSize = (id: ShareSize): ShareSizeInfo => SHARE_SIZES.find((s) => s.id === id)!;
 
 /** Share of the long side given to the facts band. provisional: leaves the course most of the picture. */
 const INFO_SHARE = 0.3;
+/** The long side the writing is sized for, px. */
+const BASE_LONG_SIDE = 1920;
 
-/** The course on the left and the facts on the right (16:9), or the course above them (9:16). */
-export function shareLayout(aspect: ShareAspect): ShareLayout {
-  const { width, height } = SHARE_ASPECTS.find((a) => a.id === aspect)!;
-  if (aspect === 'landscape') {
-    const info = Math.round(width * INFO_SHARE);
-    return { width, height, course: { x: 0, y: 0, w: width - info, h: height }, info: { x: width - info, y: 0, w: info, h: height } };
+/**
+ * The course on the left and the facts on the right (landscape), or the
+ * course above them (portrait); on paper, inside a blank margin. `scale`
+ * shrinks the whole picture, as for the preview.
+ */
+export function shareLayout(id: ShareSize, scale = 1): ShareLayout {
+  const size = shareSize(id);
+  const width = Math.round(size.width * scale);
+  const height = Math.round(size.height * scale);
+  const m = size.paper ? Math.round(pixelsOf(PRINT_MARGIN_MM) * scale) : 0;
+  const [x, y, w, h] = [m, m, width - 2 * m, height - 2 * m];
+  const unit = Math.max(w, h) / BASE_LONG_SIDE;
+  if (w >= h) {
+    const info = Math.round(w * INFO_SHARE);
+    return { width, height, unit, course: { x, y, w: w - info, h }, info: { x: x + w - info, y, w: info, h } };
   }
-  const info = Math.round(height * INFO_SHARE);
-  return { width, height, course: { x: 0, y: 0, w: width, h: height - info }, info: { x: 0, y: height - info, w: width, h: info } };
+  const info = Math.round(h * INFO_SHARE);
+  return { width, height, unit, course: { x, y, w, h: h - info }, info: { x, y: y + h - info, w, h: info } };
+}
+
+/**
+ * Cuts a `width` × `height` picture into equal tiles no larger than `max`
+ * on a side, each the picture's own shape, for drawing a big 3D picture a
+ * piece at a time (#198).
+ */
+export function pictureTiles(width: number, height: number, max: number): Rect[] {
+  const n = Math.max(1, Math.ceil(Math.max(width, height) / max));
+  const at = (i: number, size: number) => Math.round((i * size) / n);
+  const tiles: Rect[] = [];
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const [x, y] = [at(i, width), at(j, height)];
+      tiles.push({ x, y, w: at(i + 1, width) - x, h: at(j + 1, height) - y });
+    }
+  }
+  return tiles;
 }
 
 /** The largest rectangle of `aspect` (width / height) centred in a `w` × `h` area, `margin` in from its edges. */

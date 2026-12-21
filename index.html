@@ -341,7 +341,7 @@
         <button id="share-menu-button" class="menu-button" data-icon="share" aria-haspopup="menu" aria-expanded="false" aria-controls="share-menu" title="共有（URL・画像・QRコード・3Dモデル）"><span class="label">共有</span></button>
         <div id="share-menu" class="menu" role="menu" aria-labelledby="share-menu-button" hidden>
           <button id="copy-url" role="menuitem" data-icon="link" title="コースを開ける URL をコピーする">URLをコピー</button>
-          <button id="share" role="menuitem" data-icon="image" title="SNSで共有する画像（16:9／9:16）を作る" aria-pressed="false">画像で共有</button>
+          <button id="share" role="menuitem" data-icon="image" title="SNSで共有する画像（16:9／9:16）や、印刷用の画像（A4／A3）を作る" aria-pressed="false">画像（SNS・印刷）</button>
           <button id="qr" role="menuitem" data-icon="qr" title="コースのQRコードを表示・保存／QRコードからコースを開く">QRコード</button>
           <button id="model" role="menuitem" data-icon="cube" title="コースを3Dモデルとして保存（VRChat などの GLB／3D プリント用の STL・3MF）">3Dモデル</button>
         </div>
@@ -615,19 +615,30 @@
           <label class="row"><input id="show-stoppers" type="checkbox" checked /> 床の置き物（ホース・箱）を表示</label>
         </div>
         <section id="share-panel" hidden>
-          <h2>SNS用の画像</h2>
+          <h2>コースの画像</h2>
           <p class="hint">枠の中の表示がそのまま画像になります。2D/3D の切り替えや、ドラッグ・ホイールでの向きや拡大はいつも通りできます。</p>
-          <div class="row">
-            <button id="share-landscape" aria-pressed="true">横 16:9</button>
-            <button id="share-portrait" aria-pressed="false">縦 9:16</button>
-            <button id="share-fit">枠に合わせる</button>
+          <div class="share-field">SNS 用
+            <div class="row">
+              <button id="share-landscape" aria-pressed="true">横 16:9</button>
+              <button id="share-portrait" aria-pressed="false">縦 9:16</button>
+            </div>
           </div>
+          <div class="share-field">印刷用（300 dpi・白い紙）
+            <div class="row">
+              <button id="share-a4-landscape" aria-pressed="false">A4 横</button>
+              <button id="share-a4-portrait" aria-pressed="false">A4 縦</button>
+              <button id="share-a3-landscape" aria-pressed="false">A3 横</button>
+              <button id="share-a3-portrait" aria-pressed="false">A3 縦</button>
+            </div>
+          </div>
+          <div class="row"><button id="share-fit">枠に合わせる</button></div>
           <label class="share-field">コース名<input id="share-name" type="text" maxlength="60" placeholder="（なし）" /></label>
           <label><input id="share-facts" type="checkbox" checked /> 全長・大きさ・ピース数</label><br />
           <label><input id="share-qr" type="checkbox" checked /> QRコード</label>
           <canvas id="share-preview" aria-label="画像のプレビュー"></canvas>
           <div class="row">
             <button id="share-save" class="primary">PNGで保存</button>
+            <button id="share-save-pdf" class="primary" title="紙の大きさの PDF。拡大・縮小せずに印刷できます" hidden>PDFで保存</button>
             <button id="share-close">閉じる</button>
           </div>
         </section>

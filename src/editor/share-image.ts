@@ -2,16 +2,18 @@ import type { Layout } from '../course/course';
 import type { LapCheck } from '../course/laps';
 import { makeQr, QR_QUIET_MODULES } from '../course/qr';
 import { cardPixels, qrCard } from '../course/qr-card';
-import { courseExtent, frameIn, SHARE_ASPECTS, shareFacts, shareLayout, type Rect, type ShareAspect } from '../course/share-image';
+import { jpegPdf } from '../course/pdf';
+import { courseExtent, frameIn, SHARE_SIZES, shareFacts, shareLayout, shareSize, type Rect, type ShareSize } from '../course/share-image';
 import { foldPanel } from './side-panel';
 import { $, toast } from './dom';
 import { download } from './share';
 import type { EditorView } from './view';
 
-// A picture of the course for social media (#75): the editor's own view
-// (2D or 3D, as the user has turned it) framed to the picture's shape, with
-// the course's length, size and QR code beside it. The settings sit in the
-// side panel so the view stays usable behind them (#75 決定事項).
+// A picture of the course for social media (#75) or for printing on A4/A3
+// paper (#198): the editor's own view (2D or 3D, as the user has turned it)
+// framed to the picture's shape, with the course's length, size and QR code
+// beside it. The settings sit in the side panel so the view stays usable
+// behind them (#75 決定事項).
 
 export interface ShareHost {
   /** The view on screen now. */
@@ -30,13 +32,27 @@ export interface ShareHost {
 const FRAME_MARGIN = 16;
 /** How long the view settles before the preview is drawn again, ms. */
 const PREVIEW_DELAY_MS = 250;
-/** Remembers the chosen shape. */
-const ASPECT_KEY = 'share.aspect';
+/** Remembers the chosen size. */
+const SIZE_KEY = 'share.aspect';
+/** Widest preview drawn, px: a picture for printing is only made in full when it is saved. */
+const PREVIEW_WIDTH = 1200;
+/** How well the picture in a PDF is kept, 0–1. provisional: sharp lines and QR code at a modest size (#198). */
+const PDF_JPEG_QUALITY = 0.92;
 
-const BG = '#1b1d22';
-const PANEL = '#24272e';
-const TEXT = '#e8eaed';
-const MUTED = '#9aa0a6';
+interface Colours {
+  page: string;
+  /** Behind the course. */
+  course?: string;
+  panel: string;
+  text: string;
+  muted: string;
+}
+
+/** On screen: the editor's own dark look. */
+const SCREEN: Colours = { page: '#1b1d22', panel: '#24272e', text: '#e8eaed', muted: '#9aa0a6' };
+/** On paper: white, with dark writing, to save ink (#198). provisional: course background. */
+const PAPER: Colours = { page: '#ffffff', course: '#f4f5f7', panel: '#ffffff', text: '#1b1d22', muted: '#5f6368' };
+
 const FONT = 'system-ui, sans-serif';
 /** App name decided in #81, with the unofficial mark. */
 const APP_NAME = 'Mini4WD Lab（非公式）';
@@ -74,23 +90,24 @@ function drawQr(ctx: CanvasRenderingContext2D, url: string, x: number, y: number
 }
 
 export class ShareImage {
-  private aspect: ShareAspect = 'landscape';
+  private size: ShareSize = 'landscape';
   private timer = 0;
   private panel = $('share-panel');
   private views = [$('view2d'), $('view3d')];
 
   constructor(private host: ShareHost) {
     try {
-      const kept = localStorage.getItem(ASPECT_KEY);
-      if (SHARE_ASPECTS.some((a) => a.id === kept)) this.aspect = kept as ShareAspect;
+      const kept = localStorage.getItem(SIZE_KEY);
+      if (SHARE_SIZES.some((a) => a.id === kept)) this.size = kept as ShareSize;
     } catch {
       // Storage blocked: start landscape.
     }
     $('share').addEventListener('click', () => (this.isOpen ? this.close() : void this.open()));
     $('share-close').addEventListener('click', () => this.close());
     $('share-fit').addEventListener('click', () => this.host.view.fit());
-    $('share-save').addEventListener('click', () => void this.save());
-    for (const a of SHARE_ASPECTS) $(`share-${a.id}`).addEventListener('click', () => this.setAspect(a.id));
+    $('share-save').addEventListener('click', () => void this.save('png'));
+    $('share-save-pdf').addEventListener('click', () => void this.save('pdf'));
+    for (const a of SHARE_SIZES) $(`share-${a.id}`).addEventListener('click', () => this.setSize(a.id));
     for (const id of ['share-name', 'share-facts', 'share-qr']) $(id).addEventListener('input', () => this.later());
     new ResizeObserver(() => this.isOpen && this.frame()).observe($('stage'));
   }
@@ -106,7 +123,7 @@ export class ShareImage {
     $('palette-section').hidden = true;
     $('share').setAttribute('aria-pressed', 'true');
     $<HTMLInputElement>('share-name').value = await this.host.name();
-    this.setAspect(this.aspect);
+    this.setSize(this.size);
   }
 
   close(): void {
@@ -117,14 +134,16 @@ export class ShareImage {
     for (const v of this.views) v.removeAttribute('style');
   }
 
-  private setAspect(aspect: ShareAspect): void {
-    this.aspect = aspect;
+  private setSize(size: ShareSize): void {
+    this.size = size;
     try {
-      localStorage.setItem(ASPECT_KEY, aspect);
+      localStorage.setItem(SIZE_KEY, size);
     } catch {
       // Storage blocked: the choice lasts until the page is closed.
     }
-    for (const a of SHARE_ASPECTS) $(`share-${a.id}`).setAttribute('aria-pressed', String(a.id === aspect));
+    for (const a of SHARE_SIZES) $(`share-${a.id}`).setAttribute('aria-pressed', String(a.id === size));
+    // A PDF has the paper's size, so it is offered for printing only.
+    $('share-save-pdf').hidden = !shareSize(size).paper;
     this.frame();
     // Once the views have their new shape, frame the course in it.
     requestAnimationFrame(() => this.host.view.fit());
@@ -133,7 +152,7 @@ export class ShareImage {
   /** Shape the views to the course's part of the picture, so what is on screen is what is saved. */
   private frame(): void {
     const stage = $('stage');
-    const { course } = shareLayout(this.aspect);
+    const { course } = shareLayout(this.size);
     const f: Rect = frameIn(stage.clientWidth, stage.clientHeight, course.w / course.h, FRAME_MARGIN);
     stage.classList.add('framing');
     for (const v of this.views) Object.assign(v.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
@@ -148,38 +167,40 @@ export class ShareImage {
   }
 
   private async preview(): Promise<void> {
-    const picture = await this.compose();
+    const picture = await this.compose(Math.min(1, PREVIEW_WIDTH / shareSize(this.size).width));
     const canvas = $<HTMLCanvasElement>('share-preview');
     canvas.width = picture.width;
     canvas.height = picture.height;
     canvas.getContext('2d')!.drawImage(picture, 0, 0);
   }
 
-  private async compose(): Promise<HTMLCanvasElement> {
-    const { width, height, course, info } = shareLayout(this.aspect);
+  /** The picture, shrunk by `scale` (as for the preview). */
+  private async compose(scale = 1): Promise<HTMLCanvasElement> {
+    const { width, height, course, info, unit: u } = shareLayout(this.size, scale);
+    const colours = shareSize(this.size).paper ? PAPER : SCREEN;
     const out = document.createElement('canvas');
     out.width = width;
     out.height = height;
     const ctx = out.getContext('2d')!;
-    ctx.fillStyle = BG;
+    ctx.fillStyle = colours.page;
     ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(this.host.view.snapshot(course.w, course.h), course.x, course.y);
-    ctx.fillStyle = PANEL;
+    ctx.drawImage(this.host.view.snapshot(Math.round(course.w), Math.round(course.h), colours.course), course.x, course.y);
+    ctx.fillStyle = colours.panel;
     ctx.fillRect(info.x, info.y, info.w, info.h);
 
-    const pad = 56;
-    const landscape = this.aspect === 'landscape';
+    const pad = 56 * u;
+    const landscape = info.x > course.x;
     const withQr = $<HTMLInputElement>('share-qr').checked;
     // The QR code: at the foot of the band (landscape) or on its right (portrait).
-    const label = 40;
-    const qrSize = landscape ? info.w - 2 * pad : info.h - 2 * pad - label;
+    const label = 40 * u;
+    const qrSize = Math.round(landscape ? info.w - 2 * pad : info.h - 2 * pad - label);
     const qrAt = landscape
       ? { x: info.x + pad, y: info.y + info.h - pad - label - qrSize }
       : { x: info.x + info.w - pad - qrSize, y: info.y + pad };
     const textWidth = landscape || !withQr ? info.w - 2 * pad : qrAt.x - info.x - 2 * pad;
     if (withQr) {
       if (drawQr(ctx, await this.host.url(), qrAt.x, qrAt.y, qrSize)) {
-        write(ctx, '読み取るとこのコースを開けます', qrAt.x, qrAt.y + qrSize + 12, 22, MUTED, qrSize);
+        write(ctx, '読み取るとこのコースを開けます', qrAt.x, qrAt.y + qrSize + 12 * u, 22 * u, colours.muted, qrSize);
       } else {
         toast('コースが大きすぎて、QRコードに入りません');
       }
@@ -188,24 +209,43 @@ export class ShareImage {
     let y = info.y + pad;
     const name = $<HTMLInputElement>('share-name').value.trim();
     if (name) {
-      write(ctx, name, info.x + pad, y, 52, TEXT, textWidth, true);
-      y += 88;
+      write(ctx, name, info.x + pad, y, 52 * u, colours.text, textWidth, true);
+      y += 88 * u;
     }
     if ($<HTMLInputElement>('share-facts').checked) {
       const { layout, laps } = this.host;
       for (const fact of shareFacts(laps, courseExtent(layout), layout.pieces.length)) {
-        write(ctx, fact.label, info.x + pad, y, 24, MUTED, textWidth);
-        write(ctx, fact.value, info.x + pad, y + 32, 44, TEXT, textWidth, true);
-        y += 100;
+        write(ctx, fact.label, info.x + pad, y, 24 * u, colours.muted, textWidth);
+        write(ctx, fact.value, info.x + pad, y + 32 * u, 44 * u, colours.text, textWidth, true);
+        y += 100 * u;
       }
     }
-    write(ctx, APP_NAME, info.x + pad, info.y + info.h - (landscape && withQr ? 36 : pad), 20, MUTED, textWidth);
+    write(ctx, APP_NAME, info.x + pad, info.y + info.h - (landscape && withQr ? 36 * u : pad), 20 * u, colours.muted, textWidth);
     return out;
   }
 
-  private async save(): Promise<void> {
+  private async save(kind: 'png' | 'pdf'): Promise<void> {
+    const size = shareSize(this.size);
+    if (size.paper) toast('画像を作っています…');
     const picture = await this.compose();
     const name = $<HTMLInputElement>('share-name').value.trim() || this.host.fileName;
-    picture.toBlob((blob) => (blob ? download(blob, `${name}-${this.aspect === 'landscape' ? '16x9' : '9x16'}.png`) : toast('画像を作れませんでした')));
+    const suffix = size.paper ? size.id : size.id === 'landscape' ? '16x9' : '9x16';
+    const file = `${name}-${suffix}.${kind}`;
+    const failed = () => toast('画像を作れませんでした');
+    if (kind === 'png') {
+      picture.toBlob((blob) => (blob ? download(blob, file) : failed()));
+      return;
+    }
+    picture.toBlob(
+      (blob) => {
+        if (!blob) return failed();
+        void blob.arrayBuffer().then((jpeg) => {
+          const pdf = jpegPdf(new Uint8Array(jpeg), picture.width, picture.height, size.paper!);
+          download(new Blob([pdf], { type: 'application/pdf' }), file);
+        });
+      },
+      'image/jpeg',
+      PDF_JPEG_QUALITY,
+    );
   }
 }
